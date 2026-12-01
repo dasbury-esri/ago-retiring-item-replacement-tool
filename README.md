@@ -10,6 +10,8 @@ A static browser app. No backend, no build step, no dependencies.
 2. **Scan** — after ArcGIS sign-in, searches the signed-in user's items (the whole organization
    for an administrator) and reads each one for retiring item IDs and service URLs.
    Filters: owner (administrators), sharing level, item type, title/tag text.
+   When affected items are found, a second, independent pass searches the entire organization's
+   accessible, supported items to discover consumers, regardless of those filters.
 3. **Fix** — for layers in a Web Map, Web Scene or Group Layer whose replacement is the same
    service type with a compatible schema, offers a swap of item ID and service URL, with an
    optional layer rename. Everything else is reported with its location and the listed replacement.
@@ -56,7 +58,8 @@ StoryMap, Web Experience, Web Experience Template and QuickCapture Project items
 JSON resources read (drafts and saved versions, up to 200 files).
 
 The type picker lists only the item types that exist in the content being scanned, grouped by
-kind, with counts. `types.js` holds the grouping and the types left out of a scan: data files and
+kind, with counts. Groups start collapsed, with all offered item types selected.
+`types.js` holds the grouping and the types left out of a scan: data files and
 packages that carry their own data (CSV, shapefile, tile packages, PDF, Office files and so on),
 and formats a browser cannot open (service definitions, map, layer and project packages,
 CityEngine web scenes). A type the file does not mention is still offered, under "Other types".
@@ -91,16 +94,37 @@ ask; drawing is never compared: open the item after a swap and look at it.
 ## Items that use an affected item
 
 A web map can be used by a story, dashboard or other app, and that app can filter or style the
-map's layers itself. While scanning, the tool notes every item ID each scanned item mentions.
-An affected item then lists the scanned items that mention it, directly or through another item
-(up to three steps). It also asks ArcGIS for the items it records as using this one (the item
-page's "Used by", for owners and administrators) and lists any the scan did not cover.
+map's layers itself. There are two independent scopes:
+
+- **Retirement scan:** the selected owner, sharing, title/tag and item-type filters.
+- **Used by:** a separate organization-wide search, without any of those filters. It reads all
+  accessible, supported item types, including intermediate maps and apps and StoryMap draft
+  resources. Successful retirement-scan reads are reused only when the item revision matches.
+
+The second pass starts automatically after the retirement scan if affected items were found.
+It does not add other owners' items to the retirement results. Each affected item lists its
+consumers with title/link, type, owner, **sharing status** (Public, Organization, Groups only,
+Private, or Sharing unknown), and a direct or indirect reference path. Traversal follows the
+shortest item-ID path and detects cycles; it has no three-step cutoff.
+
+Progress and incomplete coverage are reported separately. **Stop** also stops the organization
+pass; already discovered consumers remain visible. Missing permissions, unreadable items,
+unsupported formats and the existing size/resource limits still apply. The UI lists unsupported
+types and incomplete reads, and never treats a stopped or failed pass as a clean search.
+
+ArcGIS-recorded dependencies supplement the content matches when an item is opened or exported.
+Those parents are restricted to the same organization and also show sharing status. Failures to
+read the dependency API or parent metadata are displayed explicitly. A response reaching the
+supplemental API's requested 100-item limit is flagged as potentially incomplete.
 
 When a swap involves a missing or retyped field, the text of each of those items is searched for
 the field name and the items that mention it are listed. They are never changed by a swap.
 
-Only items the scan covered can be found this way, so scan every item type and owner for the
-fullest answer. A mention is a text match on an ID or a whole-word field name, not proof of use.
+An organization search can only see items accessible to the signed-in account; even an
+administrator's search is not a search of other organizations or external websites. Item-ID
+mentions (including attribution links and drafts) are evidence of a reference, not proof of
+active use. References containing only a service URL rather than the affected item's ID may
+not be associated with that item.
 
 ## Rescanning one item
 
@@ -108,6 +132,8 @@ Each listed item has "Rescan this item". It reads that item again — details, d
 and redraws its entry, so changes made outside this tool show without a full scan. An item with
 nothing left to fix stays listed as "no references left" and drops out of the count and the CSV.
 An item the scan did not list cannot be rescanned this way; run a scan filtered to it instead.
+Rescanning one item does not repeat the organization inventory; run **Scan** again to refresh
+organization-wide consumer discovery.
 
 ## CSV export
 
@@ -117,6 +143,9 @@ in UTC, for example `2026-11-15T0019Z_ago-retiring-item-references.csv`. One row
 `layer_settings` lists what a layer sets itself (rendering rule, mosaic rule, band selection,
 renderer, filter, pop-up) or `none`; it is blank where the reference is not a layer this tool
 could change. A "Not compatible" row with `none` is a layer with nothing of its own to carry over.
+Export waits for the organization pass to finish or stop. `used_by` contains the discovered
+consumer IDs, `used_by_details` contains JSON with their titles, types, owners, sharing and paths,
+and `used_by_coverage` records the scope and incomplete-lookup warnings.
 
 ## Which layer of the replacement service
 

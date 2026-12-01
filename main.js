@@ -6,12 +6,13 @@ import {
   topValues, typeCounts, updateItemData,
 } from './arcgis.js';
 import { describeUses, fieldUses, renameFields } from './fields.js';
+import { consumers, dependencyCoverage, dependencyIndex, recordReferences, referencedIds, scanOrganization, sharingLabel } from './dependencies.js';
 import { readContent } from './content.js';
 import { FIXABLE_TYPES, applySwap, findReferences, layerSettings, nodeAt, planSwap, pointer, replacementChain, serviceParts, setSwapLayer } from './match.js';
 import { GROUPS, NOT_SCANNED, RESOURCE_TYPES, isKnownType, isScanned } from './types.js';
 
 const $ = (id) => document.getElementById(id);
-const state = { session: null, self: null, lookup: null, results: [], unread: [], scanned: 0, stop: false, mentions: new Map() };
+const state = { session: null, self: null, lookup: null, results: [], unread: [], scanned: 0, stop: false, busy: false, reads: new Map(), dependencies: null };
 
 function h(tag, attrs = {}, ...children) {
   const element = document.createElement(tag);
@@ -76,7 +77,7 @@ async function loadOwners() {
 function typeGroup(label, note, types, counts) {
   const boxes = types.map((type) => h('input', { type: 'checkbox', name: 'type', value: type, checked: true }));
   const set = (on) => () => boxes.forEach((box) => { box.checked = on; });
-  return h('details', { class: 'group', open: true },
+  return h('details', { class: 'group' },
     h('summary', {}, h('strong', {}, label), h('span', { class: 'meta' }, ` — reads ${note}`)),
     h('div', { class: 'row' },
       h('button', { type: 'button', onclick: set(true) }, 'All'), h('button', { type: 'button', onclick: set(false) }, 'None')),
@@ -99,6 +100,7 @@ function buildFilters(counts) {
   const setAll = (on) => () => $('filters').querySelectorAll('input[name=type]').forEach((box) => { box.checked = on; });
 
   $('filters').replaceChildren(
+    h('p', { class: 'meta' }, 'These filters select items to check for retiring content. Used by independently searches all accessible, supported items across your organization.'),
     h('div', { class: 'row' },
       state.admin
         ? h('label', {}, 'Owner ', h('input', { type: 'text', name: 'owner', list: 'owners', placeholder: 'blank = whole organization' }),
@@ -137,10 +139,12 @@ function buildQuery(form) {
 }
 
 async function scan() {
-  if (await signedOut()) return;
+  if (state.busy) return;
+  if (await signedOut() || state.busy) return;
   const { q, types } = buildQuery(new FormData($('filters')));
   if (!types.size) return status('Choose at least one item type.');
-  Object.assign(state, { results: [], unread: [], scanned: 0, stop: false, mentions: new Map() });
+  Object.assign(state, { results: [], unread: [], scanned: 0, stop: false, busy: true, reads: new Map(), dependencies: dependencyIndex() });
+  texts.clear();
   $('results').replaceChildren();
   $('scan').disabled = true;
   $('stop').disabled = false;
@@ -177,6 +181,23 @@ async function scan() {
   } catch (error) {
     status('Scan failed: ' + error.message);
   }
+  const retirementStatus = $('status').textContent;
+  if (state.results.length && !state.stop) {
+    status(`${retirementStatus} Starting organization-wide used-by lookup…`);
+    renderSummary();
+    await scanOrganization(state.dependencies, {
+      orgId: state.self.id, session: state.session, cached: state.reads,
+      read: readReferences, stopped: () => state.stop,
+      progress: () => {
+        status(`${retirementStatus} ${dependencyCoverage(state.dependencies)}`);
+        if ($('dependency-status')) $('dependency-status').textContent = dependencyCoverage(state.dependencies);
+      },
+    });
+  } else {
+    state.dependencies.status = state.stop ? 'stopped' : 'skipped';
+    state.dependencies.finish();
+  }
+  state.busy = false;
   $('scan').disabled = false;
   $('stop').disabled = true;
   renderSummary();
@@ -221,27 +242,30 @@ async function readItem(item, unread) {
 async function inspect(item) {
   const reasons = [];
   const read = await readItem(item, (reason) => reasons.push(reason));
-  const ids = new Set(read.flatMap((document) => document.text.toLowerCase().match(/\b[0-9a-f]{32}\b/g) || []));
-  ids.delete(item.id);
+  const ids = referencedIds(item, read);
   const documents = [{ name: 'item URL', doc: { url: item.url || '' } }, ...read];
   const locations = documents.flatMap((document) =>
     findReferences(document.doc, state.lookup).map((location) => ({ ...location, document })));
   return { locations, ids, reasons };
 }
 
-/** Remember what was not read, and every item ID this item mentions, so "used by" can be answered after the scan. */
+async function readReferences(item) {
+  const reasons = [];
+  const documents = await readItem(item, (reason) => reasons.push(reason));
+  return { ids: referencedIds(item, documents), reasons };
+}
+
+/** Reuse successful reads only when the organization search returns the same item revision. */
 function record(item, { ids, reasons }) {
   for (const reason of reasons) state.unread.push({ item, reason });
-  for (const id of ids) {
-    if (!state.mentions.has(id)) state.mentions.set(id, []);
-    state.mentions.get(id).push(item);
-  }
+  state.reads.set(item.id, { ids, reasons, modified: item.modified });
+  if (state.dependencies.items.has(item.id)) recordReferences(state.dependencies, item, { ids, reasons });
 }
 
 /** Drop everything remembered about one item, before it is read again. */
 function forget(id) {
   state.unread = state.unread.filter((entry) => entry.item.id !== id);
-  for (const [key, items] of state.mentions) state.mentions.set(key, items.filter((item) => item.id !== id));
+  state.reads.delete(id);
   texts.delete(id);
 }
 
@@ -249,7 +273,7 @@ async function scanItem(item) {
   const found = await inspect(item);
   record(item, found);
   if (!found.locations.length) return;
-  const result = { item, locations: found.locations };
+  const result = { item, locations: found.locations, dependencies: state.dependencies };
   state.results.push(result);
   $('results').append(renderItem(result));
 }
@@ -264,7 +288,7 @@ async function rescan(result, details, button, note) {
     if (!state.results.includes(result)) return;   // a new full scan started meanwhile
     forget(item.id);
     record(item, found);
-    Object.assign(result, { item, locations: found.locations, extras: null });
+    Object.assign(result, { item, locations: found.locations, extras: null, recorded: null });
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const message = found.reasons.length
       ? h('span', { class: 'bad' }, `Rescanned at ${time}, but not fully read (${found.reasons.join('; ')}); ` +
@@ -282,57 +306,64 @@ async function rescan(result, details, button, note) {
   }
 }
 
-/**
- * Scanned items that mention this item's ID, directly or through another item (a story that
- * embeds an app that uses the map), as [{ item, via }].
- */
-function usedBy(id) {
-  const found = new Map();
-  let frontier = [{ id, item: null }];
-  for (let depth = 0; depth < 3 && frontier.length; depth += 1) {
-    const next = [];
-    for (const from of frontier) {
-      for (const item of state.mentions.get(from.id) || []) {
-        if (item.id === id || found.has(item.id)) continue;
-        found.set(item.id, { item, via: from.item });
-        next.push({ id: item.id, item });
-      }
-    }
-    frontier = next;
-  }
-  return [...found.values()];
-}
+const usedBy = (result) => consumers(result.dependencies, result.item.id);
 
-/** Items using this one that ArcGIS records but the scan did not cover. Empty when that cannot be read. */
+/** Supplement content matches without silently treating an unavailable API as an empty result. */
 async function recordedExtras(result) {
+  await result.dependencies.finished;
+  const items = [], errors = [];
   try {
-    const known = new Set([result.item.id, ...usedBy(result.item.id).map((entry) => entry.item.id)]);
-    const ids = (await recordedDependents(result.item.id, state.session)).filter((id) => !known.has(id));
-    return await Promise.all(ids.slice(0, 25).map((id) => itemMeta(id, state.session).catch(() => ({ id, title: id, type: 'not readable' }))));
-  } catch {
-    return [];
+    const known = new Set([result.item.id, ...usedBy(result).map((entry) => entry.item.id)]);
+    const ids = await recordedDependents(result.item.id, state.session);
+    if (ids.length >= 100) errors.push('The supplemental ArcGIS dependency response reached its 100-item limit; more recorded consumers may exist.');
+    await pool(ids.filter((id) => !known.has(id)), 4, async (id) => {
+      try {
+        const parent = result.dependencies.items.get(id) || await itemInfo(id, state.session);
+        if (result.dependencies.items.has(id) || parent.orgId === state.self.id) items.push(parent);
+        else if (!parent.orgId) errors.push(`Could not verify the organization of recorded consumer ${id}.`);
+      } catch (error) {
+        errors.push(`Recorded consumer ${id} could not be read: ${error.message}`);
+      }
+    });
+  } catch (error) {
+    errors.push(`ArcGIS-recorded dependencies could not be checked: ${error.message}`);
   }
+  const found = { items, errors };
+  result.recorded = found;
+  return found;
 }
 
 const texts = new Map();
 /** The readable text of an item, read once per page session. */
 function itemText(item) {
-  if (!texts.has(item.id)) texts.set(item.id, readItem(item, () => {}).then((documents) => documents.map((document) => document.text).join('\n')));
+  if (!texts.has(item.id)) texts.set(item.id, (async () => {
+    const reasons = [];
+    const documents = await readItem(item, (reason) => reasons.push(reason));
+    if (reasons.length) throw new Error(`${item.title || item.id}: ${reasons.join('; ')}`);
+    return documents.map((document) => document.text).join('\n');
+  })());
   return texts.get(item.id);
 }
 
 /** Which of the items using this one mention any of the field names, as [{ item, hits: [[name, count]] }]. */
 async function dependentMentions(result, names) {
-  const items = [...usedBy(result.item.id).map((entry) => entry.item), ...await result.extras].slice(0, 40);
-  if (!items.length) return null;
+  await result.dependencies.finished;
+  const recorded = await (result.extras ??= recordedExtras(result));
+  const items = [...new Map([...usedBy(result).map((entry) => entry.item), ...recorded.items].map((item) => [item.id, item])).values()];
+  const errors = [...recorded.errors];
+  if (result.dependencies.status !== 'complete' || result.dependencies.unread.size) errors.push(dependencyCoverage(result.dependencies));
   const found = [];
   await pool(items, 4, async (item) => {
-    const text = await itemText(item);
-    const hits = names.map((name) => [name, (text.match(new RegExp(`(?<!\\w)${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\w)`, 'g')) || []).length])
-      .filter(([, times]) => times);
-    if (hits.length) found.push({ item, hits });
+    try {
+      const text = await itemText(item);
+      const hits = names.map((name) => [name, (text.match(new RegExp(`(?<!\\w)${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\w)`, 'g')) || []).length])
+        .filter(([, times]) => times);
+      if (hits.length) found.push({ item, hits });
+    } catch (error) {
+      errors.push(error.message);
+    }
   });
-  return found;
+  return { found, errors };
 }
 
 function parse(text) {
@@ -342,15 +373,22 @@ function parse(text) {
 // ---- Results ------------------------------------------------------------------------------
 
 function renderSummary() {
-  // Items scanned after one was opened may use it too.
-  for (const result of state.results) if (result.extras) result.showUses();
+  for (const result of state.results) if (result.opened) result.showUses();
   const unread = state.unread.length ? h('details', {}, h('summary', {}, `${count(state.unread.length, 'item')} could not be fully read`),
     h('ul', {}, state.unread.map(({ item, reason }) => h('li', {}, itemLink(item.id, item.title), ` — ${reason}`)))) : null;
   const affected = state.results.filter((result) => result.locations.length).length;
   $('summary')?.remove();
   $('results').prepend(h('div', { id: 'summary' }, h('div', { class: 'summary' },
     h('strong', {}, count(affected, 'affected item')),
-    affected ? h('button', { onclick: (event) => exportCsv(event.target) }, 'Export CSV') : null), unread || ''));
+    affected ? h('button', { onclick: (event) => exportCsv(event.target) }, 'Export CSV') : null),
+    h('div', { id: 'dependency-status', role: 'status' }, dependencyCoverage(state.dependencies)),
+    h('p', { class: 'meta' }, 'Used by ignores the retirement filters. Coverage is limited to items your account can access and supported content formats; item-ID mentions are not proof of active use.'),
+    state.dependencies.skipped.size ? h('div', { class: 'meta' }, 'Unsupported types excluded from used by: ',
+      [...state.dependencies.skipped].map(([type, number]) => `${type} (${number})`).join(', ')) : '',
+    state.dependencies.unread.size ? h('details', {},
+      h('summary', {}, `${count(state.dependencies.unread.size, 'organization item')} could not be fully read for used by`),
+      h('ul', {}, [...state.dependencies.unread.values()].map(({ item, reasons }) => h('li', {}, itemLink(item.id, item.title), ` — ${reasons.join('; ')}`)))) : '',
+    unread || ''));
 }
 
 const dataDocument = (result) => result.locations.find((location) => location.document.name === 'data')?.document;
@@ -382,18 +420,24 @@ function renderItem(result, message) {
     uses,
     list);
   result.showUses = () => {
-    const found = usedBy(item.id);
-    const name = (entry) => [itemLink(entry.id, entry.title), h('span', { class: 'meta' }, ` ${entry.type}${entry.owner ? ` · ${entry.owner}` : ''}`)];
+    const found = usedBy(result);
+    const name = (entry) => [itemLink(entry.id, entry.title), h('span', { class: 'meta' },
+      ` ${entry.type || 'Type unknown'} · ${entry.owner || 'Owner unknown'} · ${sharingLabel(entry.access)}`)];
     const extra = h('div');
     uses.replaceChildren(
-      h('div', {}, found.length ? `Used by ${count(found.length, 'other scanned item')}:` : 'No other scanned item mentions this one.',
-        h('span', { class: 'meta' }, ' Only items covered by this scan are searched; scan all item types and owners for the fullest answer.')),
-      found.length ? h('ul', { class: 'problems' }, found.map(({ item: other, via }) => h('li', {}, name(other), via ? ` — through ${via.title}` : ''))) : '',
+      h('strong', {}, 'Used by — organization-wide'),
+      h('div', {}, dependencyCoverage(result.dependencies)),
+      h('div', {}, found.length ? `${count(found.length, 'consuming item')} found:` : 'No incoming item-ID references found so far in the organization content read.'),
+      found.length ? h('ul', { class: 'problems' }, found.map(({ item: other, via }) => h('li', {}, name(other),
+        via.length ? [' — through ', ...via.flatMap((parent, index) => [index ? ' → ' : '', itemLink(parent.id, parent.title)])] : ' — direct'))) : '',
       extra);
     result.extras ??= recordedExtras(result);
-    result.extras.then((items) => {
-      if (items.length) extra.replaceChildren(`ArcGIS also records ${count(items.length, 'item')} using this one that this scan did not cover: `,
-        ...items.flatMap((other, index) => [index ? ', ' : '', ...name(other)]));
+    result.extras.then(({ items, errors }) => {
+      const additional = items.filter((parent) => !usedBy(result).some((entry) => entry.item.id === parent.id));
+      extra.replaceChildren(
+        additional.length ? h('div', {}, 'Additional organization consumers recorded by ArcGIS:',
+          h('ul', {}, additional.map((parent) => h('li', {}, name(parent))))) : '',
+        ...errors.map((error) => h('div', { class: 'bad' }, error)));
     });
   };
   result.fill = () => list.replaceChildren(...result.locations.map((location) => renderLocation(result, location)));
@@ -407,6 +451,7 @@ function renderItem(result, message) {
   result.open = () => {
     if (details.dataset.filled) return;
     details.dataset.filled = '1';
+    result.opened = true;
     result.showUses();
     result.fill();
     result.refresh();
@@ -584,7 +629,7 @@ function renderSwap(result, location, node, target, direct, chosen, layer = null
     checks.replaceChildren(
       ...schema.notes.map((note) => h('div', { class: 'bad' }, note)),
       unused.length ? h('div', {}, `Not in the replacement, or a different type there, but not used by this layer's own settings: ${unused.join(', ')}. ` +
-        'Items that use this one are checked for them below, as far as this scan and ArcGIS can see.') : '',
+        'Organization consumers are checked for them below, within your account permissions and readable content.') : '',
       ...retyped.map(({ field, uses }) => h('div', { class: 'bad' },
         `Field ${field.name} is used by this layer's ${describeUses(uses)} and changes type (${field.old.type} to ${field.now.type}). Check the layer after swapping.`)),
       ...missing.map(({ field, uses }, index) => h('div', { class: 'action' },
@@ -595,11 +640,14 @@ function renderSwap(result, location, node, target, direct, chosen, layer = null
     if (schema.fields.length) {
       const others = h('div', {}, 'Checking the items that use this one for these fields…');
       checks.append(others);
-      dependentMentions(result, schema.fields.map((field) => field.name)).then((found) => others.replaceChildren(...(!found ? [] : found.length
-        ? [h('span', { class: 'bad' }, 'Items that use this one mention these fields. They are not changed by a swap; check each by hand:'),
-          h('ul', { class: 'problems' }, found.map(({ item: other, hits }) => h('li', {}, itemLink(other.id, other.title),
-            ` — ${hits.map(([name, times]) => `${name} ×${times}`).join(', ')}`)))]
-        : ['No item that uses this one mentions these fields.'])), () => others.replaceChildren('The items that use this one could not be checked.'));
+      dependentMentions(result, schema.fields.map((field) => field.name)).then(({ found, errors }) => others.replaceChildren(
+        ...(found.length
+          ? [h('span', { class: 'bad' }, 'Items that use this one mention these fields. They are not changed by a swap; check each by hand:'),
+            h('ul', { class: 'problems' }, found.map(({ item: other, hits }) => h('li', {}, itemLink(other.id, other.title),
+              ` — ${sharingLabel(other.access)} — ${hits.map(([name, times]) => `${name} ×${times}`).join(', ')}`)))]
+          : ['No matching field names found in the consumer content that could be checked.']),
+        ...errors.map((error) => h('div', { class: 'bad' }, `Consumer field check incomplete: ${error}`))),
+      (error) => others.replaceChildren(`The items that use this one could not be checked: ${error.message}`));
     }
 
     // Renaming is on by default, except when only the item changes and the layer is otherwise the same.
@@ -811,9 +859,14 @@ async function exportCsv(button) {
   button.disabled = true;
   let checked = 0;
   try {
+    if (results.length) {
+      button.textContent = 'Waiting for organization-wide used by…';
+      await results[0].dependencies.finished;
+    }
     // With an expired sign-in the checks would all fail; export what is already known instead.
     if (!await signedOut()) await pool(results, 4, async (result) => {
       result.open();
+      await (result.extras ??= recordedExtras(result));
       await Promise.all(result.locations.map((location) => location.checked));
       checked += 1;
       button.textContent = `Checking ${checked} of ${results.length}…`;
@@ -823,15 +876,29 @@ async function exportCsv(button) {
     button.textContent = 'Export CSV';
   }
   const cell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-  const rows = [['item_id', 'title', 'type', 'owner', 'sharing', 'source_document', 'source_location', 'retiring_ids', 'retiring_titles', 'replacement_ids', 'replacement_reference', 'latest_version_id', 'status', 'layer_settings', 'used_by']];
-  for (const { item, locations } of results) {
+  const rows = [['item_id', 'title', 'type', 'owner', 'sharing', 'source_document', 'source_location', 'retiring_ids', 'retiring_titles', 'replacement_ids', 'replacement_reference', 'latest_version_id', 'status', 'layer_settings', 'used_by', 'used_by_details', 'used_by_coverage']];
+  for (const result of results) {
+    const { item, locations } = result;
+    const parents = new Map(usedBy(result).map(({ item: parent, via }) => [parent.id, {
+      id: parent.id, title: parent.title, type: parent.type, owner: parent.owner, sharing: sharingLabel(parent.access),
+      via: via.map((entry) => entry.id), source: 'content',
+    }]));
+    for (const parent of result.recorded?.items || []) if (!parents.has(parent.id)) parents.set(parent.id, {
+      id: parent.id, title: parent.title, type: parent.type, owner: parent.owner, sharing: sharingLabel(parent.access),
+      via: [], source: 'ArcGIS',
+    });
+    const coverage = [dependencyCoverage(result.dependencies),
+      'Limited to accessible, supported organization content.',
+      ...[...result.dependencies.skipped].map(([type, number]) => `Excluded: ${type} (${number}).`),
+      ...(result.recorded?.errors || (result.recorded ? [] : ['ArcGIS-recorded dependencies not checked.']))].join(' ');
     for (const location of locations) {
       rows.push([item.id, item.title, item.type, item.owner, item.access, location.document.name, pointer(location.path),
         location.candidates.map((entry) => entry.id).join(' '), location.candidates.map((entry) => entry.title).join(' | '),
         [...new Set(location.candidates.flatMap((entry) => entry.replacementIds))].join(' '),
         [...new Set(location.candidates.filter((entry) => entry.replacementIds.length).map((entry) => entry.replacementSource))].join('; '),
         replacementChain(location.candidates[0], state.lookup).at(-1)?.id || '',
-        location.status || 'Not checked', settingsCell(item, location), usedBy(item.id).map((entry) => entry.item.id).join(' ')]);
+        location.status || 'Not checked', settingsCell(item, location), [...parents.keys()].join(' '),
+        JSON.stringify([...parents.values()]), coverage]);
     }
   }
   download(`${fileStamp()}_ago-retiring-item-references.csv`, rows.map((row) => row.map(cell).join(',')).join('\r\n'), 'text/csv');
