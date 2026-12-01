@@ -10,7 +10,7 @@ priority: 0
 next_action: Validate the deployed report triage controls against a completed organization scan.
 updated: 2026-12-01
 extra:
-  phase: Operational maintenance and report triage
+  phase: Operational maintenance and StoryMap report clarity
 ---
 
 # Retiring item replacement tool
@@ -21,22 +21,25 @@ for application behavior.
 
 ## Current state
 
-The public static application is deployed through the repository-owned GitHub Pages
-workflow. Report triage supports item-type filtering, conditional owner and sharing
-filters, dependency and view-count sorting, and CSV export of the selected report.
-The dependency exclusion label reads "Not scanned for dependencies:".
+The public static application uses the repository-owned GitHub Pages workflow.
+Report triage supports item-type filtering, conditional owner and sharing filters,
+dependency and view-count sorting, and CSV export of the selected report.
+StoryMap reports consolidate a node's matching data and linked resources across
+saved copies while retaining every source location. Separate nodes, unlinked
+resources and draft-only leftovers remain visible.
 
-The repository follows the work-project tracking layout without moving the
-browser entry points or changing the deployment workflow. The complete generic
-validator bundle is present and its executable commit hook is installed.
-Application documentation is preserved in
-[docs/USAGE.md](docs/USAGE.md), and earlier session history is preserved in
-[session-logs/legacy-session-log.md](session-logs/legacy-session-log.md).
-Status validation, the template's 67 hook tests and all 43 application tests passed.
+Publisher descriptions and safe links supplement the retirement table, including
+non-item replacement guidance. External guide pages are not automatic layer-swap
+targets. CSV rows follow logical references and preserve storage evidence and
+publisher guidance. These changes are included in release `2026-12-01b`.
+All 50 application tests passed. Isolated browser checks covered the six-location
+example, filtered CSV, draft-only and clean rescans, mobile layout and safe
+description rendering. The user's production scan was not changed.
 
-The project is onboarded in the work registry. The canonical project-specific
-dry run and enrollment checks passed after the owner changed the runtime
-permission setting. No tracking-pipeline synchronization has been performed.
+The repository follows the work-project tracking layout and is onboarded in the
+work registry. The version-aware validator and installed commit hook remain in
+place. No tracking-pipeline synchronization has been performed.
+See [docs/USAGE.md](docs/USAGE.md) for application behavior.
 
 ## Done
 
@@ -45,6 +48,8 @@ permission setting. No tracking-pipeline synchronization has been performed.
 - [x] Add the version-aware tracking template and validation bundle.
 - [x] Validate the status file and install the verified template hook.
 - [x] Onboard the project with the owner's green health and priority 0.
+- [x] Consolidate StoryMap references while preserving saved-location evidence.
+- [x] Surface publisher guidance without treating external pages as layer replacements.
 
 ## Next
 

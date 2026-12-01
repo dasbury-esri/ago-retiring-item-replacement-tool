@@ -76,6 +76,37 @@ one-to-one replacement. The tool shows that link as information and does not off
 
 Items that could not be read are listed after a scan; they are not confirmed clean.
 
+### StoryMap references and saved copies
+
+StoryMap cards count logical references by node and retiring item, not by the number of
+saved copies. A node's matching data and explicitly linked resources are grouped across
+item data, draft JSON and published JSON. Expand **storage locations** to see every
+source document and path. Different nodes stay separate, including when they share a
+resource. Unlinked resources remain visible as saved-resource references; unknown
+structures and ambiguous service matches are not silently resolved or discarded.
+
+Edit the indicated node in the StoryMap editor, republish, then rescan. A remaining
+reference in an older draft or unlinked resource still counts; republishing alone is
+not proof that every saved copy is clean. Grouping does not change dependency discovery
+or the tool's Web Map, Web Scene and Group Layer swap behavior.
+
+### Publisher replacement guidance
+
+**No replacement item** describes Esri's table, not necessarily the absence of other
+official guidance. The report also shows the retiring item's publisher description
+and its HTTP(S) links. Retirement/replacement paragraphs are quoted up front when
+recognized; **Full publisher description** retains the context and alternative wording.
+Links are publisher guidance, not automatically classified as one-to-one replacements.
+
+For example, the Housing Affordability tutorial's description points to the
+[ArcGIS Data resources page](https://www.esri.com/en-us/arcgis/products/arcgis-data/resources)
+for its replacement data guides even though the table lists no replacement ArcGIS item.
+That landing page is not a layer-swap target or a compatibility guarantee.
+
+This uses metadata already fetched for the lookup, without additional scan requests
+or an external semantic-analysis service. Descriptions are rebuilt as text and safe
+links; scripts, embedded content and publisher styling are not inserted into the app.
+
 ## What the schema check decides
 
 The retiring and replacement services are compared layer by layer (the ObjectID field is ignored;
@@ -207,6 +238,10 @@ It captures those selections when clicked; subsequent control changes do not cha
 It first runs the checks for matching items not yet opened, a few at a time, so
 each row has a real status; the button shows progress. The file is named with the date and time
 in UTC, for example `2026-11-15T0019Z_ago-retiring-item-references.csv`. One row per reference.
+StoryMap rows use the same logical references as the cards. `story_node` identifies the
+node, and `storage_locations` contains JSON with every matching document and path.
+`source_document` and `source_location` retain a representative location.
+`publisher_guidance` contains the publisher description as text, with its safe link URLs.
 `layer_settings` lists what a layer sets itself (rendering rule, mosaic rule, band selection,
 renderer, filter, pop-up) or `none`; it is blank where the reference is not a layer this tool
 could change. A "Not compatible" row with `none` is a layer with nothing of its own to carry over.

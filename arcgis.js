@@ -73,6 +73,7 @@ async function retirementRows() {
 }
 
 const brief = (item) => ({ id: item.id, title: item.title, type: item.type,
+  description: item.description || '',
   url: URL_FIXES[item.id]?.url || item.url, urlNote: URL_FIXES[item.id]?.note || null,
   newVersionId: item.id in LINK_FIXES ? LINK_FIXES[item.id] : newVersionLink(item.description, item.id),
   similarId: newVersionLink(item.description, item.id, /similar\s+item/i),

@@ -14,6 +14,8 @@ import { readContent } from './content.js';
 import { FIXABLE_TYPES, applySwap, findReferences, layerSettings, nodeAt, planSwap, pointer, replacementChain, serviceParts, setSwapLayer } from './match.js';
 import { GROUPS, NOT_SCANNED, RESOURCE_TYPES, isKnownType, isScanned } from './types.js';
 import { reportEntries } from './report.js';
+import { reportReferences } from './references.js';
+import { publisherContent, publisherText } from './description.js';
 
 const $ = (id) => document.getElementById(id);
 const state = { session: null, self: null, lookup: null, results: [], unread: [], scanned: 0, stop: false, busy: false, cache: dependencyCache(), dependencies: null, scanScope: null, report: null };
@@ -290,7 +292,7 @@ async function inspect(item) {
   const documents = [{ name: 'item URL', doc: { url: item.url || '' } }, ...read];
   const locations = documents.flatMap((document) =>
     findReferences(document.doc, state.lookup).map((location) => ({ ...location, document })));
-  return { locations, ids, reasons };
+  return { locations, references: reportReferences(item, locations), ids, reasons };
 }
 
 async function readReferences(item) {
@@ -317,7 +319,7 @@ async function scanItem(item) {
   const found = await inspect(item);
   record(item, found);
   if (!found.locations.length) return;
-  const result = { item, locations: found.locations, dependencies: state.dependencies };
+  const result = { item, locations: found.locations, references: found.references, dependencies: state.dependencies };
   state.results.push(result);
   $('results').append(renderItem(result));
   renderReport();
@@ -333,13 +335,13 @@ async function rescan(result, details, button, note) {
     if (!state.results.includes(result)) return;   // a new full scan started meanwhile
     forget(item.id);
     record(item, found);
-    Object.assign(result, { item, locations: found.locations, extras: null, recorded: null });
+    Object.assign(result, { item, locations: found.locations, references: found.references, extras: null, recorded: null });
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const message = found.reasons.length
       ? h('span', { class: 'bad' }, `Rescanned at ${time}, but not fully read (${found.reasons.join('; ')}); ` +
-        `${count(found.locations.length, 'reference')} found in what was read.`)
+        `${count(found.references.length, 'reference')} found in what was read.`)
       : h('span', { class: 'good' }, `Rescanned at ${time}: ` +
-        (found.locations.length ? `${count(found.locations.length, 'reference')} to retiring items.` : 'no references to retiring items remain.'));
+        (found.references.length ? `${count(found.references.length, 'reference')} to retiring items.` : 'no references to retiring items remain.'));
     const fresh = renderItem(result, message);
     details.replaceWith(fresh);
     fresh.open = details.open;
@@ -547,7 +549,8 @@ function renderItem(result, message) {
   const details = h('details', { class: 'item' },
     h('summary', {},
       h('span', { class: 'title' }, item.title),
-      h('span', { class: 'meta' }, `${item.type} · ${item.owner} · ${item.access} · ${result.locations.length ? count(result.locations.length, 'reference') : 'no references left'}`, result.metrics)),
+      h('span', { class: 'meta' }, `${item.type} · ${item.owner} · ${item.access} · ${result.references.length ? count(result.references.length, 'reference') : 'no references left'}` +
+        (result.references.length !== result.locations.length ? ` · ${count(result.locations.length, 'storage location')}` : ''), result.metrics)),
     h('div', { class: 'location' },
       h('div', { class: 'action' }, itemLink(item.id, 'Open item page'), again, all, undo,
         fixable ? h('button', { onclick: () => file.click() }, 'Restore from a backup file…') : null, file),
@@ -576,7 +579,7 @@ function renderItem(result, message) {
       if (state.results.includes(result)) renderReport();
     });
   };
-  result.fill = () => list.replaceChildren(...result.locations.map((location) => renderLocation(result, location)));
+  result.fill = () => list.replaceChildren(...result.references.map((reference) => renderReference(result, reference)));
   result.refresh = () => {
     const ready = readySwaps(result).length;
     all.hidden = ready < 2;
@@ -618,6 +621,40 @@ function similarNote(id) {
   return ` Its retirement notice points to a similar item instead of a one-to-one replacement: ${item ? item.title : 'not public'} (${similar}). Read the notice before switching.`;
 }
 
+const publisherPage = (entry) => `https://www.arcgis.com/home/item.html?id=${entry.id}`;
+
+function publisherGuidance(location) {
+  return location.candidates.filter((entry) => entry.description).map((entry) => {
+    const content = publisherContent(entry.description, publisherPage(entry));
+    const paragraphs = [...content.querySelectorAll('p,li')].filter((node) => !node.querySelector('p,li'));
+    const notices = paragraphs.filter((node) => {
+      const text = node.textContent.toLowerCase();
+      return ['retir', 'replac', 'supersed', 'migrat'].some((word) => text.includes(word));
+    });
+    return h('section', { class: 'publisher-guidance' },
+      h('strong', {}, 'Publisher guidance — ', itemLink(entry.id, entry.title)),
+      notices.map((node) => node.cloneNode(true)),
+      h('details', { open: !notices.length && !entry.replacementIds.length },
+        h('summary', {}, 'Full publisher description'), content));
+  });
+}
+
+function renderReference(result, reference) {
+  if (!reference.nodeId && !reference.resourceId) return renderLocation(result, reference.location);
+  const { location, copies, nodeId, resourceId, title } = reference;
+  location.status = replacementNote(location) + (nodeId
+    ? ' Edit this node in the StoryMap editor, then republish and rescan. Any remaining saved copies will still be reported.'
+    : ' No linked node was found for this saved resource. Review the StoryMap and its saved content, then rescan.');
+  return h('div', { class: 'location reference' },
+    h('div', {}, title ? h('strong', {}, title + ' ') : '', h('code', {}, nodeId ? `Node ${nodeId}` : `Saved resource ${resourceId}`)),
+    h('div', {}, describe(location)),
+    h('div', {}, location.status),
+    publisherGuidance(location),
+    h('details', { class: 'storage-locations' },
+      h('summary', {}, count(copies.length, 'storage location')),
+      h('ul', {}, copies.map((copy) => h('li', {}, h('code', {}, `${copy.document.name} ${pointer(copy.path)}`))))));
+}
+
 function renderLocation(result, location) {
   const node = typeof location.document.doc === 'object' ? nodeAt(location.document.doc, location.path) : null;
   const body = h('div', { class: 'body' });
@@ -625,7 +662,8 @@ function renderLocation(result, location) {
     h('div', {}, node && node.title ? h('strong', {}, node.title + ' ') : null,
       h('code', {}, `${location.document.name} ${pointer(location.path)}`)),
     h('div', {}, describe(location)),
-    body);
+    body,
+    publisherGuidance(location));
 
   if (location.document.name !== 'data' || !FIXABLE_TYPES.has(result.item.type)) {
     location.status = replacementNote(location) + ' This location is reported only; fix it in the item\'s own editor.';
@@ -876,7 +914,7 @@ function sourceNote(entry) {
 
 function replacementNote(location) {
   const entry = location.candidates[0];
-  if (!entry.replacementIds.length) return `Esri names no replacement: its table says "${entry.replacementNote}".` + similarNote(entry.id);
+  if (!entry.replacementIds.length) return `Esri's table lists no replacement ArcGIS item: "${entry.replacementNote}".` + similarNote(entry.id);
   const chain = replacementChain(entry, state.lookup);
   const latest = chain.length > 1 ? ` Latest version: ${chain.at(-1).title} (${chain.at(-1).id}).` : '';
   return `Replacement: ${chain[0] ? targetLabel(chain[0]) : entry.replacementIds[0]} (${entry.replacementIds.join(', ')})${sourceNote(entry) || '.'}${latest}${similarNote(entry.replacementIds[0])}`;
@@ -952,6 +990,7 @@ async function restore(result, text, label, note, fileName) {
       ...result.locations.filter((location) => location.document.name !== 'data'),
       ...findReferences(restored.doc, state.lookup).map((location) => ({ ...location, document: restored })),
     ];
+    result.references = reportReferences(result.item, result.locations);
     result.fill();
     result.refresh();
     say('Restored and read back. Open the item to confirm it draws correctly.', true);
@@ -1018,9 +1057,9 @@ async function exportCsv(button) {
     renderReport();
   }
   const cell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-  const rows = [['item_id', 'title', 'type', 'owner', 'sharing', 'source_document', 'source_location', 'retiring_ids', 'retiring_titles', 'replacement_ids', 'replacement_reference', 'latest_version_id', 'status', 'layer_settings', 'used_by', 'used_by_details', 'used_by_coverage']];
+  const rows = [['item_id', 'title', 'type', 'owner', 'sharing', 'source_document', 'source_location', 'retiring_ids', 'retiring_titles', 'replacement_ids', 'replacement_reference', 'latest_version_id', 'status', 'layer_settings', 'used_by', 'used_by_details', 'used_by_coverage', 'story_node', 'storage_locations', 'publisher_guidance']];
   for (const { result } of reportEntries(results, filters, scope)) {
-    const { item, locations } = result;
+    const { item } = result;
     const parents = new Map(usedBy(result).map(({ item: parent, via, recorded }) => [parent.id, {
       id: parent.id, title: parent.title, type: parent.type, owner: parent.owner, sharing: sharingLabel(parent.access),
       via: via.map((entry) => entry.id), source: recorded ? 'ArcGIS' : 'content',
@@ -1029,14 +1068,17 @@ async function exportCsv(button) {
       'Limited to accessible, supported organization content.',
       ...[...result.dependencies.skipped].map(([type, number]) => `Excluded: ${type} (${number}).`),
       ...(result.recorded?.errors || (result.recorded ? [] : ['ArcGIS-recorded dependencies not checked.']))].join(' ');
-    for (const location of locations) {
+    for (const { location, copies, nodeId } of result.references) {
       rows.push([item.id, item.title, item.type, item.owner, item.access, location.document.name, pointer(location.path),
         location.candidates.map((entry) => entry.id).join(' '), location.candidates.map((entry) => entry.title).join(' | '),
         [...new Set(location.candidates.flatMap((entry) => entry.replacementIds))].join(' '),
         [...new Set(location.candidates.filter((entry) => entry.replacementIds.length).map((entry) => entry.replacementSource))].join('; '),
         replacementChain(location.candidates[0], state.lookup).at(-1)?.id || '',
         location.status || 'Not checked', settingsCell(item, location), [...parents.keys()].join(' '),
-        JSON.stringify([...parents.values()]), coverage]);
+        JSON.stringify([...parents.values()]), coverage, nodeId || '',
+        JSON.stringify(copies.map((copy) => ({ document: copy.document.name, location: pointer(copy.path) }))),
+        location.candidates.filter((entry) => entry.description).map((entry) =>
+          `${entry.title}: ${publisherText(entry.description, publisherPage(entry))}`).join('\n\n')]);
     }
   }
   download(`${fileStamp()}_ago-retiring-item-references.csv`, rows.map((row) => row.map(cell).join(',')).join('\r\n'), 'text/csv');

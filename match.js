@@ -93,6 +93,7 @@ export function buildLookup(rows, items, suggestions = {}) {
     if (suggestion) replacement.ids = [suggestion.id];
     const entry = {
       id: row.item_id, title: row.title, type: row.item_type, owner: row.owner,
+      description: meta.description || '',
       url: meta.url || null, replacementIds: replacement.ids, replacementNote: replacement.note,
       tableText: String(row.superceded_by || '').trim(),
       // 'Esri replacement table' also covers the usual case where table and description agree
@@ -189,7 +190,7 @@ export function planSwap(location, node, lookup, target, chosen = false) {
     if (targets.size !== 1) return no('Several retiring items share this service URL and they have different replacements.');
     const sample = location.candidates[0];
     if (sample.replacementIds.length === 0) {
-      return no(`Esri names no replacement for ${location.candidates.length > 1 ? 'these items' : 'this item'}: its table says "${sample.replacementNote}".`);
+      return no(`Esri's table lists no replacement ArcGIS item for ${location.candidates.length > 1 ? 'these items' : 'this item'}: "${sample.replacementNote}".`);
     }
     if (sample.replacementIds.length > 1) {
       // One retiring item split into several: the user picks which of the listed items this layer becomes.

@@ -150,6 +150,18 @@ test('a deprecated replacement leads on to its newer version, and either can be 
   assert.deepEqual([latest.newUrl, latest.changes[1].to], [LATEST_URL + '/3', TWIN]);
 });
 
+test('publisher guidance is preserved without treating a non-item guide as a layer replacement', () => {
+  const description = '<p>This item has been replaced by a data guide. Access it <a href="https://www.esri.com/en-us/arcgis/products/arcgis-data/resources">here</a>.</p>';
+  const guide = buildLookup([{ item_id: OLD, superceded_by: 'No replacement item' }],
+    new Map([[OLD, { url: OLD_URL, description }]]));
+  const [location] = findReferences({ url: OLD_URL }, guide);
+  assert.equal(location.retiring.description, description);
+  assert.deepEqual(location.retiring.replacementIds, []);
+  const plan = planSwap(location, { url: OLD_URL }, guide);
+  assert.equal(plan.fixable, false);
+  assert.match(plan.reason, /table lists no replacement ArcGIS item/);
+});
+
 test('item data is read by what it is: text, zip, or unreadable', async () => {
   const bytes = (text) => new TextEncoder().encode(text);
   assert.deepEqual(await readContent(bytes('')), { documents: [], unread: null });

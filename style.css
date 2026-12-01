@@ -39,6 +39,9 @@ details.item > summary .title { font-weight: 600; }
 .location code { font-size: .85em; }
 .location .body, .location .checks { display: grid; gap: 6px; }
 .location select { max-width: 100%; }
+.publisher-guidance { border-left: 3px solid var(--line); padding-left: 10px; }
+.publisher-guidance p { margin: 6px 0; }
+.storage-locations summary, .publisher-guidance summary { cursor: pointer; }
 .change { background: var(--soft); border-radius: 4px; padding: 6px 8px; font: .85em/1.4 ui-monospace, monospace; }
 .action { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .action input[type=text] { flex: 1 1 220px; min-width: 0; }
