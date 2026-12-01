@@ -79,3 +79,19 @@ Deployment requested: 2026-11-30 18:43:42-08:00[America/Los_Angeles].
 - Isolated browser checks verified the exact cache-control text, desktop button placement,
   mobile wrapping, forced rereads and preservation of retirement results.
 - The production tab was inspected read-only to diagnose the warning; its results were preserved.
+
+Release 2026-11-30e was deployed as commit `b7e9199`; Pages run `46563301922` succeeded.
+The live configuration, dependency module, main module and stylesheet matched the release files.
+
+## In-progress dependency wording - release 2026-11-30f
+
+Deployment requested: 2026-11-30 19:07:12-08:00[America/Los_Angeles].
+
+- Change the pending/running empty-result message to: "The dependency scan is currently running.
+  No results for this item yet." Remove the duplicated "for" from the requested wording.
+- Verify both pending and running states in the existing regression test. All 13 dependency
+  tests, dependency/configuration syntax checks and the whitespace check passed.
+- No scan, cache or draft-resource handling changes are included. The separate investigation
+  reproduced a readable nested draft alongside an unreadable root draft using controlled
+  fixtures; it did not establish the actual private draft contents or change resource handling.
+- Preserve the open production tab and its existing results during deployment verification.

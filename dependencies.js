@@ -169,7 +169,7 @@ export function dependencyCoverage(index) {
 
 export function dependencyResult(index, total, recorded) {
   if (total) return `${total} ${total === 1 ? 'item found that depends' : 'items found that depend'} upon this item:`;
-  if (index.status === 'pending' || index.status === 'running') return 'The dependency scan has not finished checking this organization yet.';
+  if (index.status === 'pending' || index.status === 'running') return 'The dependency scan is currently running. No results for this item yet.';
   if (index.status === 'stopped') return 'The dependency scan was stopped before completion.';
   if (index.status === 'failed') return 'The dependency scan failed before completion.';
   if (!recorded) return 'Checking ArcGIS-recorded dependencies for this item…';

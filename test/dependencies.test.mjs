@@ -254,7 +254,10 @@ test('a failed time-estimate count does not stop scanning or silently pretend an
 test('empty dependency results distinguish pending checks, incomplete coverage and a completed search', () => {
   const index = dependencyIndex();
   const recorded = { items: [], errors: [] };
-  assert.match(dependencyResult(index, 0, recorded), /not finished/);
+  for (const status of ['pending', 'running']) {
+    index.status = status;
+    assert.equal(dependencyResult(index, 0, recorded), 'The dependency scan is currently running. No results for this item yet.');
+  }
   index.status = 'complete';
   assert.match(dependencyResult(index, 0, null), /Checking ArcGIS/);
   assert.equal(dependencyResult(index, 0, recorded), 'No content in the organization was found that references this item.');
