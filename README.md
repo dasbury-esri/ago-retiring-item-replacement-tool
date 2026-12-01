@@ -239,3 +239,19 @@ URL on the OAuth credentials whose client ID is in `config.js`.
 python3 -m http.server 8010   # then open http://localhost:8010/ (not 127.0.0.1)
 node --test test/*.mjs
 ```
+
+## GitHub Pages deployment
+
+[The Pages workflow](.github/workflows/pages.yml) deploys pushes to `main` and can also be run
+manually from GitHub Actions. The repository's **Settings > Pages > Source** must be
+**GitHub Actions**, not branch-based publishing.
+
+The workflow retains GitHub's Jekyll builder so existing static assets and generated Markdown
+pages keep the same publishing behavior. Checkout, Pages configuration and deployment use
+Node 24 actions; the Pages artifact uploader also uses a Node 24 artifact action internally.
+This replaces GitHub's generated branch-publishing workflow, whose older artifact action
+produced the Node 20 deprecation warning. The browser app does not require Node at runtime.
+
+Deployment uses the existing `github-pages` environment and requires only repository-content
+read access, Pages write access and an OIDC deployment token. Deployments are serialized without
+cancelling an in-progress deployment.

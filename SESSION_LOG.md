@@ -147,3 +147,22 @@ Deployment requested: 2026-11-30 19:53:52-08:00[America/Los_Angeles].
 - Temporary browser fixtures and local servers have been cleaned up.
 - Deploy from `main` through GitHub Pages and verify the live changed application files against
   the release commit without reloading the user's open results.
+
+Release 2026-11-30g was deployed as commit `d2242b2`; Pages run `46571882554` succeeded.
+The live configuration, ArcGIS module, main module and stylesheet matched the release files.
+
+## Repository-owned Pages workflow
+
+Requested: 2026-11-30 19:55:27-08:00[America/Los_Angeles].
+
+- Traced the Node 20 warning to GitHub's generated `dynamic/pages/pages-build-deployment`
+  workflow. It was not an application failure; the deployment completed successfully.
+- The user approved migrating the Pages publishing source from branch-based publishing to
+  GitHub Actions, including committing, pushing and validating the new deployment.
+- Add `.github/workflows/pages.yml` using Node 24 checkout, configuration and deployment
+  actions, plus the updated Pages artifact uploader. Verified runtime declarations in the
+  official action repositories, including the uploader's nested artifact action.
+- Retain the existing Docker-based Jekyll builder, `main` trigger, site URL and `github-pages`
+  environment. No browser application code or application version changes are included.
+- Document the new publishing configuration. Deployment verification must check the workflow
+  result and annotations and compare the live app files with the existing release.
