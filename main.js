@@ -477,7 +477,7 @@ function renderReport() {
   $('report-status').textContent = state.report.error ? `Could not finish dependency ranking: ${state.report.error}`
     : state.report.sort.startsWith('used-') && pending ? 'Used by sorting will update when the organization dependency scan finishes.'
     : state.report.ranking ? 'Checking ArcGIS-recorded dependencies for all report items before finalizing Used by sorting…'
-    : 'Used by counts distinct direct and indirect consuming items. Views are the ArcGIS item view count. Export CSV follows these report filters and sort order.';
+    : '"Used by" counts both direct and indirect references within parent items. Views are the ArcGIS item view count. The exported CSV respects the report filters and sort order.';
   void rankDependencies();
 }
 
