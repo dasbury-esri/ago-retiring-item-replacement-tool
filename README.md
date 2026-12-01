@@ -148,7 +148,8 @@ updated item modification timestamp. A normal **Scan** benefits from the cache w
 the retirement results. Reloading, closing the tab or signing out ends the in-memory cache.
 The completed dependency status reports how many items were reused.
 
-ArcGIS-recorded dependencies supplement the content matches when an item is opened or exported.
+ArcGIS-recorded dependencies supplement the content matches when an item is opened, exported,
+or ranked using a **Used by** sort.
 Those parents are restricted to the same organization and also show sharing status. Failures to
 read the dependency API or parent metadata are displayed explicitly. A response reaching the
 supplemental API's requested 100-item limit is flagged as potentially incomplete.
@@ -176,9 +177,34 @@ An item the scan did not list cannot be rescanned this way; run a scan filtered 
 Rescanning one item does not repeat the organization inventory; run **Scan** again or use
 **Clear dependency cache** to refresh organization-wide consumer discovery.
 
+## Report triage
+
+The report has its own filters and sorting; changing them does not run another scan:
+
+- **Item type** filters the items already found.
+- **Owner** appears only when the retirement scan started with **Whole organization**.
+- **Sharing** appears only when the retirement scan started with sharing set to **Any**.
+  Changing the initial scan controls afterward does not change these report options.
+- **Used by** sorts by the number of distinct consuming items, including indirect consumers.
+  It waits for the organization scan and checks supplemental ArcGIS dependency records for
+  every report item, not just opened or currently visible cards. Duplicate consumers count once.
+  Pending counts are not treated as zero. **At least** marks counts with pending checks or
+  unread content; scan and item details retain the reasons.
+- **Views** sorts numerically by ArcGIS's item `numViews` metadata, not unique visitors or
+  recent activity. Missing counts say **Views unknown** and sort last in both directions.
+  See the [ArcGIS item documentation](https://developers.arcgis.com/rest/users-groups-and-items/item/).
+- **Title** sorts alphabetically. **Scan order** preserves the order results arrived.
+  **Reset report filters** clears all report filters and restores scan order.
+
+The report shows how many items match. Filtering and sorting retain existing cards, expansion
+state, checks and in-memory backups. Rescanning an item updates its metadata and place in the
+report. Clearing the dependency cache retains report filters and recomputes dependency ranking.
+
 ## CSV export
 
-"Export CSV" first runs the checks for every listed item not yet opened, a few at a time, so
+"Export CSV" exports the affected items matching the report filters, in the selected sort order.
+It captures those selections when clicked; subsequent control changes do not change that export.
+It first runs the checks for matching items not yet opened, a few at a time, so
 each row has a real status; the button shows progress. The file is named with the date and time
 in UTC, for example `2026-11-15T0019Z_ago-retiring-item-references.csv`. One row per reference.
 `layer_settings` lists what a layer sets itself (rendering rule, mosaic rule, band selection,

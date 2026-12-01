@@ -171,3 +171,60 @@ Requested: 2026-11-30 19:55:27-08:00[America/Los_Angeles].
 - The CLI account has read-only repository access, so its publishing-source update was rejected.
   The user changed the source using an administrator account; the Pages API then confirmed
   `build_type: workflow`. Git pushes continue to use the repository's existing SSH remote.
+
+## Report triage and scan-control alignment - release 2026-12-01a
+
+Validated: 2026-12-01 12:57:03-08:00[America/Los_Angeles].
+
+- Add report-only item-type filtering, conditional Owner and Sharing filters, and sorting by
+  consuming-item count, ArcGIS item views, title or original result arrival order.
+- Capture scan scope at the start: Owner appears only for Whole organization scans; Sharing
+  appears only for Any sharing. Editing the initial controls afterward does not change the
+  report's scope. New scans reset report choices; dependency-cache refreshes retain them.
+- The user chose distinct consumers including indirect dependencies, and CSV export of the
+  filtered report in its selected order. Used-by ranking checks supplemental ArcGIS records
+  for every report item, including hidden and unopened cards, without running layer checks.
+  Share deduplicated consumer merging between the report, dependency details and CSV.
+- Show unknown view counts and pending dependency counts explicitly. Partial dependency counts
+  retain warnings rather than implying a complete zero. Verify `numViews` against the official
+  ArcGIS item documentation and a public item response.
+- Preserve existing card nodes, expansion state and checks during report changes. Rescanning
+  updates owner/view metadata and filtering; resolved cards remain available but are omitted
+  from affected counts and CSV. Ignore stale ranking completions after a new scan.
+- Top-align only the initial Owner, Sharing and Title controls, with responsive wrapping.
+- Update the usage documentation and application version. No commit, push or deployment was
+  requested for this change; it remains local.
+
+Validation:
+
+- All 43 tests passed, including four new report regressions for combined scope-aware filters,
+  numeric ordering with unknowns, direct/indirect/recorded deduplication and partial counts.
+- Syntax checks for the changed modules and whitespace validation passed.
+- Isolated browser fixtures verified conditional controls for all four owner/sharing scope
+  combinations, pending ranking, combined and empty filters, reset, numeric popularity order,
+  preserved cards, hidden-item ranking, supplemental API errors, cache refresh and stale async
+  results after a new scan.
+- Browser CSV checks verified filtered numeric order and exclusion of resolved items.
+  Filtering caused no network reads; individual rescans did not repeat the organization search.
+- Desktop control tops all measured 198.0625 CSS pixels. At a 390-pixel viewport, the document
+  and report controls remained within the viewport without horizontal overflow.
+- Fixture assertions were corrected to account for asynchronous result arrival, scrollbar
+  width and the browser's deferred details-toggle event; these were test assumptions, not
+  application failures.
+- The production page and its running scan were not touched. The existing parent-directory
+  Node module-type warning and unrelated local files were left unchanged.
+
+### Deployment request and tracking-onboarding blocker
+
+Deployment requested: 2026-12-01 12:57:52-08:00[America/Los_Angeles].
+
+- The user requested committing and deploying the report-triage changes, then shortened the
+  exclusion label to **Not scanned for dependencies:**. The label change was included.
+- The user also requested adoption of the work-project tracking template and registry
+  onboarding. Required execution of the external onboarding tool and canonical hook tests
+  was denied permission. Explicit follow-up approval was unavailable, so the restriction was
+  not bypassed. No tracking scaffold or registry entry was written; owner-meaningful status
+  values were not invented. That portion remains blocked pending approval and owner values.
+- All 43 application tests, changed-module syntax checks and whitespace validation passed
+  again before preparing this release. The existing application structure and Pages workflow
+  were preserved. Unrelated local files were excluded.

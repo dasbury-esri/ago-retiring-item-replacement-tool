@@ -137,6 +137,14 @@ export function consumers(index, id) {
   return [...found.values()];
 }
 
+export function combinedConsumers(index, id, recorded = []) {
+  const found = new Map(consumers(index, id).map((entry) => [entry.item.id, entry]));
+  for (const item of recorded) {
+    if (item.id !== id && !found.has(item.id)) found.set(item.id, { item, via: [], recorded: true });
+  }
+  return [...found.values()];
+}
+
 export const sharingLabel = (access) => ({
   public: 'Public', org: 'Organization', shared: 'Groups only', private: 'Private',
 }[access] || 'Sharing unknown');
