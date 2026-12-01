@@ -157,9 +157,10 @@ export function dependencyCoverage(index) {
   if (index.status === 'running') return 'Scanning item dependencies across your ArcGIS Online Organization: ' +
     `${index.scanned.toLocaleString()} items read so far. Estimated time to completion ${dependencyEstimate(index)}.`;
   if (index.status === 'skipped') return 'Dependency scan was not needed: no affected items found.';
-  const incomplete = index.status !== 'complete' || index.unread.size > 0;
-  return `Dependency scan ${incomplete ? 'incomplete' : 'complete'}: ` +
-    `${index.scanned.toLocaleString()} items read` +
+  const outcome = index.status !== 'complete' ? 'incomplete'
+    : index.unread.size ? 'finished with unread content' : 'complete';
+  return `Dependency scan ${outcome}: ` +
+    `${index.scanned.toLocaleString()} ${index.scanned === 1 ? 'item' : 'items'} checked` +
     (index.reused ? `; ${index.reused.toLocaleString()} reused from cache` : '') +
     (index.unread.size ? `; ${index.unread.size} could not be fully read` : '') +
     (index.status === 'stopped' ? '; stopped before completion' : '') +
@@ -169,9 +170,11 @@ export function dependencyCoverage(index) {
 export function dependencyResult(index, total, recorded) {
   if (total) return `${total} ${total === 1 ? 'item found that depends' : 'items found that depend'} upon this item:`;
   if (index.status === 'pending' || index.status === 'running') return 'The dependency scan has not finished checking this organization yet.';
+  if (index.status === 'stopped') return 'The dependency scan was stopped before completion.';
+  if (index.status === 'failed') return 'The dependency scan failed before completion.';
   if (!recorded) return 'Checking ArcGIS-recorded dependencies for this item…';
-  if (index.status !== 'complete' || index.unread.size || recorded.errors.length) {
-    return 'No dependencies were found for this item in the content successfully checked. The checks were incomplete, so other dependencies may exist.';
+  if (index.unread.size || recorded.errors.length) {
+    return 'No dependencies were found for this item.';
   }
   return 'No content in the organization was found that references this item.';
 }

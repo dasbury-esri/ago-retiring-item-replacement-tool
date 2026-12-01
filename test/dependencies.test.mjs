@@ -87,7 +87,7 @@ test('indirect consumers beyond three hops, cycles, and changed references retai
   assert.equal(consumers(index, target).some(({ item }) => item.id === story), false);
 });
 
-test('failed reads remain incomplete and stale or failed cached reads are retried', async (t) => {
+test('finished scans report individual read failures and retry stale or failed cached reads', async (t) => {
   const index = dependencyIndex();
   const parent = { ...item(story, 'StoryMap'), url: `https://example.com/?id=${target}` };
   t.mock.method(globalThis, 'fetch', async (address) => new URL(address).searchParams.has('countFields')
@@ -108,7 +108,9 @@ test('failed reads remain incomplete and stale or failed cached reads are retrie
   }));
   assert.equal(reads.length, 2);
   assert.equal(index.unread.size, 2);
-  assert.match(dependencyCoverage(index), /incomplete.*2 could not be fully read/);
+  assert.equal(index.status, 'complete', 'the organization search finished despite individual read failures');
+  assert.match(dependencyCoverage(index), /finished with unread content: 2 items checked; 2 could not be fully read/);
+  assert.equal(dependencyResult(index, 0, { errors: [] }), 'No dependencies were found for this item.');
   assert.equal(consumers(index, target).length, 2, 'readable evidence is retained even when other content is unreadable');
 });
 
@@ -125,6 +127,7 @@ test('search failure preserves discovered parents and resolves pending consumer 
   await index.finished;
   assert.equal(index.status, 'failed');
   assert.match(dependencyCoverage(index), /incomplete.*Search permission denied/);
+  assert.equal(dependencyResult(index, 0, null), 'The dependency scan failed before completion.');
   assert.equal(consumers(index, target).length, 1);
 });
 
@@ -138,6 +141,7 @@ test('stopped organization lookup is not presented as an empty successful search
   assert.equal(index.scanned, 0);
   assert.equal(index.status, 'stopped');
   assert.match(dependencyCoverage(index), /incomplete.*stopped/);
+  assert.equal(dependencyResult(index, 0, null), 'The dependency scan was stopped before completion.');
 });
 
 test('tab cache reuses unchanged content, refreshes metadata, retries failures, and detects edits and deletions', async (t) => {
@@ -255,9 +259,9 @@ test('empty dependency results distinguish pending checks, incomplete coverage a
   assert.match(dependencyResult(index, 0, null), /Checking ArcGIS/);
   assert.equal(dependencyResult(index, 0, recorded), 'No content in the organization was found that references this item.');
   index.unread.set(story, {});
-  assert.match(dependencyResult(index, 0, recorded), /incomplete.*other dependencies may exist/);
+  assert.equal(dependencyResult(index, 0, recorded), 'No dependencies were found for this item.');
   index.unread.clear();
-  assert.match(dependencyResult(index, 0, { errors: ['Denied'] }), /incomplete/);
+  assert.equal(dependencyResult(index, 0, { errors: ['Denied'] }), 'No dependencies were found for this item.');
   assert.equal(dependencyResult(index, 1, recorded), '1 item found that depends upon this item:');
   assert.equal(dependencyResult(index, 2, recorded), '2 items found that depend upon this item:');
 });

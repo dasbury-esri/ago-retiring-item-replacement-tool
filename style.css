@@ -32,6 +32,7 @@ details.item > summary .title { font-weight: 600; }
 .change { background: var(--soft); border-radius: 4px; padding: 6px 8px; font: .85em/1.4 ui-monospace, monospace; }
 .action { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .action input[type=text] { flex: 1 1 220px; min-width: 0; }
+.dependency-cache .meta { flex: 1 1 260px; }
 .good { color: var(--good); font-weight: 600; }
 .bad { color: var(--bad); }
 ul.problems { margin: 0; padding-left: 20px; }

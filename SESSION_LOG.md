@@ -57,3 +57,25 @@ drafts or attribution links; the scan does not establish whether readers current
 - No existing session-log or decision-record convention was found. `AGENTS.md`,
   `.github/copilot-instructions.md` and `STATUS.md` were unavailable; existing repository
   patterns and the user's explicit requirements guided the changes.
+
+Release 2026-11-30d was deployed as commit `8048f9b`; Pages run `46560210932` succeeded.
+The live configuration, dependency module, main module and stylesheet matched the release files.
+
+## Cache controls and read-failure wording - release 2026-11-30e
+
+Deployment requested: 2026-11-30 18:43:42-08:00[America/Los_Angeles].
+
+- Rename the forced-refresh button to **Clear dependency cache**, place it to the right of
+  the user's requested session-cache explanation, and retain its full-reread behavior.
+- Distinguish an organization search that finishes with unread items from a search that stops
+  or fails: the summary now says **finished with unread content**, retaining counts and reasons.
+- Replace the generic incomplete-check warning on empty per-item results with **No dependencies
+  were found for this item.** Keep pending, stopped and failed states distinct, and preserve
+  item-specific supplemental API errors.
+- These are presentation changes, not fixes for server errors or unreadable binary/draft data.
+  Cache lifetime, inventory refresh and scan concurrency are unchanged.
+- Updated the usage documentation. All 39 regression tests, both module syntax checks and the
+  whitespace check passed before deployment.
+- Isolated browser checks verified the exact cache-control text, desktop button placement,
+  mobile wrapping, forced rereads and preservation of retirement results.
+- The production tab was inspected read-only to diagnose the warning; its results were preserved.

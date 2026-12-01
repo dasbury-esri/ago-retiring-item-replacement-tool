@@ -117,8 +117,13 @@ when cached and uncached items have different processing times.
 pass; already discovered consumers remain visible. Missing permissions, unreadable items,
 unsupported formats and the existing size/resource limits still apply. The UI lists unsupported
 types and incomplete reads in collapsed sections, explains common HTTP read errors, and never
-treats a stopped or failed pass as a clean search. Each item's dependency section distinguishes a
-completed search with no matches from checks that are still running or incomplete.
+treats a stopped or failed pass as a clean search. A scan that reaches the end but cannot read
+some items is labeled **finished with unread content**, with the affected items and reasons in
+the summary dropdown. An unrelated unread item no longer adds a generic incomplete-check
+warning to every empty dependency result; those results say **No dependencies were found for
+this item.** Item-specific ArcGIS dependency API errors remain visible beneath that item's
+result. Pending, stopped and failed searches retain distinct messages rather than claiming
+no dependencies were found.
 
 ### Dependency cache
 
@@ -130,7 +135,7 @@ changed, failed and timestamp-less items are read again. Items no longer in a co
 are removed from the cache. Stopped/failed inventories never turn cached items into confirmed
 current dependencies: only items returned by the new search are displayed.
 
-**Refresh dependencies (ignore cache)** rereads organization content without clearing the
+**Clear dependency cache** clears the cached dependency reads and immediately rereads organization content without clearing the
 retirement results or changing their filters. Use it if a draft/resource was changed without an
 updated item modification timestamp. A normal **Scan** benefits from the cache while refreshing
 the retirement results. Reloading, closing the tab or signing out ends the in-memory cache.
@@ -158,7 +163,7 @@ and redraws its entry, so changes made outside this tool show without a full sca
 nothing left to fix stays listed as "no references left" and drops out of the count and the CSV.
 An item the scan did not list cannot be rescanned this way; run a scan filtered to it instead.
 Rescanning one item does not repeat the organization inventory; run **Scan** again or use
-**Refresh dependencies (ignore cache)** to refresh organization-wide consumer discovery.
+**Clear dependency cache** to refresh organization-wide consumer discovery.
 
 ## CSV export
 
