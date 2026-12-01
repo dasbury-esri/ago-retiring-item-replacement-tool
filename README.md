@@ -97,7 +97,7 @@ A web map can be used by a story, dashboard or other app, and that app can filte
 map's layers itself. There are two independent scopes:
 
 - **Retirement scan:** the selected owner, sharing, title/tag and item-type filters.
-- **Used by:** a separate organization-wide search, without any of those filters. It reads all
+- **Dependencies:** a separate organization-wide search, without any of those filters. It reads all
   accessible, supported item types, including intermediate maps and apps and StoryMap draft
   resources. Successful retirement-scan reads are reused only when the item revision matches.
 
@@ -107,10 +107,34 @@ consumers with title/link, type, owner, **sharing status** (Public, Organization
 Private, or Sharing unknown), and a direct or indirect reference path. Traversal follows the
 shortest item-ID path and detects cycles; it has no three-step cutoff.
 
-Progress and incomplete coverage are reported separately. **Stop** also stops the organization
+Progress appears once, alongside the affected-item count and **Export CSV**. During the dependency
+scan, the estimated time remaining is calculated from the supported-item count and observed
+processing rate, in seconds or minutes. It says "calculating" until there is enough progress to
+estimate, and explains when the count request fails. The estimate is approximate, particularly
+when cached and uncached items have different processing times.
+
+**Stop** also stops the organization
 pass; already discovered consumers remain visible. Missing permissions, unreadable items,
 unsupported formats and the existing size/resource limits still apply. The UI lists unsupported
-types and incomplete reads, and never treats a stopped or failed pass as a clean search.
+types and incomplete reads in collapsed sections, explains common HTTP read errors, and never
+treats a stopped or failed pass as a clean search. Each item's dependency section distinguishes a
+completed search with no matches from checks that are still running or incomplete.
+
+### Dependency cache
+
+Successful dependency reads are cached **in memory in the current tab**, scoped to the signed-in
+account and organization. No dependency content is written to browser storage. Each pass still
+queries the organization inventory and uses current titles, owners and sharing status. It reuses
+the referenced item IDs only when the item's modification timestamp, type and URL match; new,
+changed, failed and timestamp-less items are read again. Items no longer in a completed inventory
+are removed from the cache. Stopped/failed inventories never turn cached items into confirmed
+current dependencies: only items returned by the new search are displayed.
+
+**Refresh dependencies (ignore cache)** rereads organization content without clearing the
+retirement results or changing their filters. Use it if a draft/resource was changed without an
+updated item modification timestamp. A normal **Scan** benefits from the cache while refreshing
+the retirement results. Reloading, closing the tab or signing out ends the in-memory cache.
+The completed dependency status reports how many items were reused.
 
 ArcGIS-recorded dependencies supplement the content matches when an item is opened or exported.
 Those parents are restricted to the same organization and also show sharing status. Failures to
@@ -121,9 +145,10 @@ When a swap involves a missing or retyped field, the text of each of those items
 the field name and the items that mention it are listed. They are never changed by a swap.
 
 An organization search can only see items accessible to the signed-in account; even an
-administrator's search is not a search of other organizations or external websites. Item-ID
-mentions (including attribution links and drafts) are evidence of a reference, not proof of
-active use. References containing only a service URL rather than the affected item's ID may
+administrator's search is not a search of other organizations or external websites. A matching
+item ID may be in an active map configuration, a draft, or an attribution hyperlink. The scanner
+does not determine whether that reference is currently displayed to readers. References
+containing only a service URL rather than the affected item's ID may
 not be associated with that item.
 
 ## Rescanning one item
@@ -132,8 +157,8 @@ Each listed item has "Rescan this item". It reads that item again — details, d
 and redraws its entry, so changes made outside this tool show without a full scan. An item with
 nothing left to fix stays listed as "no references left" and drops out of the count and the CSV.
 An item the scan did not list cannot be rescanned this way; run a scan filtered to it instead.
-Rescanning one item does not repeat the organization inventory; run **Scan** again to refresh
-organization-wide consumer discovery.
+Rescanning one item does not repeat the organization inventory; run **Scan** again or use
+**Refresh dependencies (ignore cache)** to refresh organization-wide consumer discovery.
 
 ## CSV export
 

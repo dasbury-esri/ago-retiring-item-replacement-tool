@@ -6,13 +6,16 @@ import {
   topValues, typeCounts, updateItemData,
 } from './arcgis.js';
 import { describeUses, fieldUses, renameFields } from './fields.js';
-import { consumers, dependencyCoverage, dependencyIndex, recordReferences, referencedIds, scanOrganization, sharingLabel } from './dependencies.js';
+import {
+  cacheReferences, consumers, dependencyCache, dependencyCoverage, dependencyIndex, dependencyResult,
+  explainReadError, prepareDependencyCache, recordReferences, referencedIds, scanOrganization, sharingLabel,
+} from './dependencies.js';
 import { readContent } from './content.js';
 import { FIXABLE_TYPES, applySwap, findReferences, layerSettings, nodeAt, planSwap, pointer, replacementChain, serviceParts, setSwapLayer } from './match.js';
 import { GROUPS, NOT_SCANNED, RESOURCE_TYPES, isKnownType, isScanned } from './types.js';
 
 const $ = (id) => document.getElementById(id);
-const state = { session: null, self: null, lookup: null, results: [], unread: [], scanned: 0, stop: false, busy: false, reads: new Map(), dependencies: null };
+const state = { session: null, self: null, lookup: null, results: [], unread: [], scanned: 0, stop: false, busy: false, cache: dependencyCache(), dependencies: null };
 
 function h(tag, attrs = {}, ...children) {
   const element = document.createElement(tag);
@@ -100,7 +103,7 @@ function buildFilters(counts) {
   const setAll = (on) => () => $('filters').querySelectorAll('input[name=type]').forEach((box) => { box.checked = on; });
 
   $('filters').replaceChildren(
-    h('p', { class: 'meta' }, 'These filters select items to check for retiring content. Used by independently searches all accessible, supported items across your organization.'),
+    h('p', { class: 'meta' }, 'These filters select items to check for retiring content.'),
     h('div', { class: 'row' },
       state.admin
         ? h('label', {}, 'Owner ', h('input', { type: 'text', name: 'owner', list: 'owners', placeholder: 'blank = whole organization' }),
@@ -143,7 +146,8 @@ async function scan() {
   if (await signedOut() || state.busy) return;
   const { q, types } = buildQuery(new FormData($('filters')));
   if (!types.size) return status('Choose at least one item type.');
-  Object.assign(state, { results: [], unread: [], scanned: 0, stop: false, busy: true, reads: new Map(), dependencies: dependencyIndex() });
+  Object.assign(state, { results: [], unread: [], scanned: 0, stop: false, busy: true, dependencies: dependencyIndex() });
+  prepareDependencyCache(state.cache, state.self.id, state.session.username);
   texts.clear();
   $('results').replaceChildren();
   $('scan').disabled = true;
@@ -181,18 +185,8 @@ async function scan() {
   } catch (error) {
     status('Scan failed: ' + error.message);
   }
-  const retirementStatus = $('status').textContent;
   if (state.results.length && !state.stop) {
-    status(`${retirementStatus} Starting organization-wide used-by lookup…`);
-    renderSummary();
-    await scanOrganization(state.dependencies, {
-      orgId: state.self.id, session: state.session, cached: state.reads,
-      read: readReferences, stopped: () => state.stop,
-      progress: () => {
-        status(`${retirementStatus} ${dependencyCoverage(state.dependencies)}`);
-        if ($('dependency-status')) $('dependency-status').textContent = dependencyCoverage(state.dependencies);
-      },
-    });
+    await runDependencyScan();
   } else {
     state.dependencies.status = state.stop ? 'stopped' : 'skipped';
     state.dependencies.finish();
@@ -201,6 +195,38 @@ async function scan() {
   $('scan').disabled = false;
   $('stop').disabled = true;
   renderSummary();
+}
+
+async function runDependencyScan(force = false) {
+  renderSummary();
+  await scanOrganization(state.dependencies, {
+    orgId: state.self.id, session: state.session, cache: state.cache, force,
+    read: readReferences, stopped: () => state.stop,
+    progress: () => {
+      if ($('dependency-status')) $('dependency-status').textContent = dependencyCoverage(state.dependencies);
+    },
+  });
+}
+
+async function refreshDependencies() {
+  if (state.busy || await signedOut() || state.busy) return;
+  state.busy = true;
+  state.stop = false;
+  state.dependencies = dependencyIndex();
+  texts.clear();
+  for (const result of state.results) {
+    Object.assign(result, { dependencies: state.dependencies, extras: null, recorded: null });
+  }
+  $('scan').disabled = true;
+  $('stop').disabled = false;
+  try {
+    await runDependencyScan(true);
+  } finally {
+    state.busy = false;
+    $('scan').disabled = false;
+    $('stop').disabled = true;
+    renderSummary();
+  }
 }
 
 /** ", about 4 min left", from the pace so far. Empty until there is enough to judge by. */
@@ -258,14 +284,14 @@ async function readReferences(item) {
 /** Reuse successful reads only when the organization search returns the same item revision. */
 function record(item, { ids, reasons }) {
   for (const reason of reasons) state.unread.push({ item, reason });
-  state.reads.set(item.id, { ids, reasons, modified: item.modified });
+  cacheReferences(state.cache, item, { ids, reasons });
   if (state.dependencies.items.has(item.id)) recordReferences(state.dependencies, item, { ids, reasons });
 }
 
 /** Drop everything remembered about one item, before it is read again. */
 function forget(id) {
   state.unread = state.unread.filter((entry) => entry.item.id !== id);
-  state.reads.delete(id);
+  state.cache.entries.delete(id);
   texts.delete(id);
 }
 
@@ -310,16 +336,17 @@ const usedBy = (result) => consumers(result.dependencies, result.item.id);
 
 /** Supplement content matches without silently treating an unavailable API as an empty result. */
 async function recordedExtras(result) {
-  await result.dependencies.finished;
+  const dependencies = result.dependencies, target = result.item;
+  await dependencies.finished;
   const items = [], errors = [];
   try {
-    const known = new Set([result.item.id, ...usedBy(result).map((entry) => entry.item.id)]);
-    const ids = await recordedDependents(result.item.id, state.session);
+    const known = new Set([target.id, ...consumers(dependencies, target.id).map((entry) => entry.item.id)]);
+    const ids = await recordedDependents(target.id, state.session);
     if (ids.length >= 100) errors.push('The supplemental ArcGIS dependency response reached its 100-item limit; more recorded consumers may exist.');
     await pool(ids.filter((id) => !known.has(id)), 4, async (id) => {
       try {
-        const parent = result.dependencies.items.get(id) || await itemInfo(id, state.session);
-        if (result.dependencies.items.has(id) || parent.orgId === state.self.id) items.push(parent);
+        const parent = dependencies.items.get(id) || await itemInfo(id, state.session);
+        if (dependencies.items.has(id) || parent.orgId === state.self.id) items.push(parent);
         else if (!parent.orgId) errors.push(`Could not verify the organization of recorded consumer ${id}.`);
       } catch (error) {
         errors.push(`Recorded consumer ${id} could not be read: ${error.message}`);
@@ -329,7 +356,7 @@ async function recordedExtras(result) {
     errors.push(`ArcGIS-recorded dependencies could not be checked: ${error.message}`);
   }
   const found = { items, errors };
-  result.recorded = found;
+  if (result.dependencies === dependencies && result.item === target) result.recorded = found;
   return found;
 }
 
@@ -380,14 +407,20 @@ function renderSummary() {
   $('summary')?.remove();
   $('results').prepend(h('div', { id: 'summary' }, h('div', { class: 'summary' },
     h('strong', {}, count(affected, 'affected item')),
-    affected ? h('button', { onclick: (event) => exportCsv(event.target) }, 'Export CSV') : null),
-    h('div', { id: 'dependency-status', role: 'status' }, dependencyCoverage(state.dependencies)),
-    h('p', { class: 'meta' }, 'Used by ignores the retirement filters. Coverage is limited to items your account can access and supported content formats; item-ID mentions are not proof of active use.'),
-    state.dependencies.skipped.size ? h('div', { class: 'meta' }, 'Unsupported types excluded from used by: ',
-      [...state.dependencies.skipped].map(([type, number]) => `${type} (${number})`).join(', ')) : '',
+    affected ? h('button', { onclick: (event) => exportCsv(event.target) }, 'Export CSV') : null,
+    h('span', { id: 'dependency-status', role: 'status' }, dependencyCoverage(state.dependencies))),
+    h('p', { class: 'meta' }, 'Dependency scan ignores the retirement filters above and scans all supported content in the Organization that you have permissions to view.'),
+    affected ? h('div', { class: 'action' },
+      h('button', { disabled: state.busy, onclick: refreshDependencies, title: 'Reread organization content without using the dependency cache; keep retirement results.' }, 'Refresh dependencies (ignore cache)'),
+      h('span', { class: 'meta' }, 'Unchanged items are reused within this tab. The organization inventory and sharing are checked on each scan.')) : '',
+    state.dependencies.skipped.size ? h('details', {},
+      h('summary', {}, `Not scanned by the dependency scan: ${count(state.dependencies.skipped.size, 'unsupported type')}:`),
+      h('ul', {}, [...state.dependencies.skipped].map(([type, number]) => h('li', {}, `${type} (${number})`)))) : '',
     state.dependencies.unread.size ? h('details', {},
-      h('summary', {}, `${count(state.dependencies.unread.size, 'organization item')} could not be fully read for used by`),
-      h('ul', {}, [...state.dependencies.unread.values()].map(({ item, reasons }) => h('li', {}, itemLink(item.id, item.title), ` — ${reasons.join('; ')}`)))) : '',
+      h('summary', {}, `${count(state.dependencies.unread.size, 'item')} could not be fully read by the dependency scan`),
+      h('ul', {}, [...state.dependencies.unread.values()].map(({ item, reasons }) => h('li', {}, itemLink(item.id, item.title),
+        ` — ${reasons.map(explainReadError).join('; ')}`)))) : '',
+    state.dependencies.estimateError ? h('div', { class: 'bad' }, `Could not estimate dependency scan time: ${explainReadError(state.dependencies.estimateError)}`) : '',
     unread || ''));
 }
 
@@ -420,25 +453,24 @@ function renderItem(result, message) {
     uses,
     list);
   result.showUses = () => {
-    const found = usedBy(result);
+    const dependencies = result.dependencies, target = result.item;
     const name = (entry) => [itemLink(entry.id, entry.title), h('span', { class: 'meta' },
       ` ${entry.type || 'Type unknown'} · ${entry.owner || 'Owner unknown'} · ${sharingLabel(entry.access)}`)];
-    const extra = h('div');
-    uses.replaceChildren(
-      h('strong', {}, 'Used by — organization-wide'),
-      h('div', {}, dependencyCoverage(result.dependencies)),
-      h('div', {}, found.length ? `${count(found.length, 'consuming item')} found:` : 'No incoming item-ID references found so far in the organization content read.'),
-      found.length ? h('ul', { class: 'problems' }, found.map(({ item: other, via }) => h('li', {}, name(other),
-        via.length ? [' — through ', ...via.flatMap((parent, index) => [index ? ' → ' : '', itemLink(parent.id, parent.title)])] : ' — direct'))) : '',
-      extra);
+    const draw = (recorded) => {
+      if (result.dependencies !== dependencies || result.item !== target) return;
+      const found = new Map(usedBy(result).map((entry) => [entry.item.id, entry]));
+      for (const parent of recorded?.items || []) if (!found.has(parent.id)) found.set(parent.id, { item: parent, via: [], recorded: true });
+      uses.replaceChildren(
+        h('strong', {}, 'Dependencies — organization-wide'),
+        h('div', {}, dependencyResult(dependencies, found.size, recorded)),
+        found.size ? h('ul', { class: 'problems' }, [...found.values()].map(({ item: other, via, recorded: fromArcGIS }) => h('li', {}, name(other),
+          via.length ? [' — through ', ...via.flatMap((parent, index) => [index ? ' → ' : '', itemLink(parent.id, parent.title)])]
+            : fromArcGIS ? ' — recorded by ArcGIS' : ' — direct'))) : '',
+        ...(recorded?.errors || []).map((error) => h('div', { class: 'bad' }, explainReadError(error))));
+    };
+    draw(result.recorded);
     result.extras ??= recordedExtras(result);
-    result.extras.then(({ items, errors }) => {
-      const additional = items.filter((parent) => !usedBy(result).some((entry) => entry.item.id === parent.id));
-      extra.replaceChildren(
-        additional.length ? h('div', {}, 'Additional organization consumers recorded by ArcGIS:',
-          h('ul', {}, additional.map((parent) => h('li', {}, name(parent))))) : '',
-        ...errors.map((error) => h('div', { class: 'bad' }, error)));
-    });
+    result.extras.then(draw);
   };
   result.fill = () => list.replaceChildren(...result.locations.map((location) => renderLocation(result, location)));
   result.refresh = () => {

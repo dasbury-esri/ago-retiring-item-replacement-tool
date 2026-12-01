@@ -19,6 +19,8 @@ a { color: inherit; }
 #filters button[type=button] { font-size: .85em; padding: 2px 8px; }
 
 .summary { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 16px 0 8px; }
+.summary > strong, .summary > button { white-space: nowrap; }
+.summary #dependency-status { flex: 1 1 260px; font-size: .85em; }
 details.item { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; }
 details.item > summary { cursor: pointer; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 details.item > summary .title { font-weight: 600; }
