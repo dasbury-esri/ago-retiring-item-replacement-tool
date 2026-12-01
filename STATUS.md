@@ -31,7 +31,8 @@ resources and draft-only leftovers remain visible.
 Publisher descriptions and safe links supplement the retirement table, including
 non-item replacement guidance. External guide pages are not automatic layer-swap
 targets. CSV rows follow logical references and preserve storage evidence and
-publisher guidance. These changes are included in release `2026-12-01b`.
+publisher guidance. Release `2026-12-01b` is deployed; all 14 live application
+assets matched the implementation commit and the workflow reported no annotations.
 All 50 application tests passed. Isolated browser checks covered the six-location
 example, filtered CSV, draft-only and clean rescans, mobile layout and safe
 description rendering. The user's production scan was not changed.
