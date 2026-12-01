@@ -1,5 +1,5 @@
 import { CLIENT_ID, VERSION } from './config.js';
-import { currentSession, signIn, signOut } from './auth.js';
+import { accessToken, currentSession, signIn, signOut } from './auth.js';
 import {
   DATA_LIMIT, itemBytes, itemData, itemInfo, itemMeta, jsonResources, layerOptions, loadLookup, orgUsers, pool, portalSelf, recordedDependents, schemaCheck,
   searchItems,
@@ -44,16 +44,21 @@ async function start() {
     return;
   }
   status('Loading your account and the retirement list…');
-  [state.self, state.lookup] = await Promise.all([portalSelf(state.session.token), loadLookup()]);
+  [state.self, state.lookup] = await Promise.all([portalSelf(state.session), loadLookup()]);
   const user = state.self.user;
   // The owner filter is for people who can also fix other members' items.
   state.admin = user.role === 'org_admin' || (user.privileges || []).includes('portal:admin:updateItems');
   $('account').replaceChildren(`${user.username}${state.admin ? ' (administrator)' : ''} · ${state.self.name} `,
-    h('button', { onclick: signOut }, 'Sign out'), h('span', { class: 'meta' }, ` version ${VERSION}`));
+    h('button', { onclick: signOut }, 'Sign out'), h('span', { class: 'meta' }, ` version ${VERSION}`),
+    h('span', { id: 'auth-status', class: 'bad', role: 'status' }));
+  const renew = () => { if (document.visibilityState === 'visible') void signedOut(); };
+  document.addEventListener('visibilitychange', renew);
+  window.addEventListener('focus', renew);
+  setInterval(renew, 60000);
   status(`${count(state.lookup.byId.size, 'retiring item')} loaded, ${count(state.lookup.byUrl.size, 'distinct service URL')}.`);
   // Offer only the item types that exist in the content this person can scan.
   const scope = state.admin ? `orgid:${state.self.id}` : `owner:"${user.username}"`;
-  const counts = await typeCounts(scope, state.session.token).then((found) => (found.size ? found : null), () => null);
+  const counts = await typeCounts(scope, state.session).then((found) => (found.size ? found : null), () => null);
   buildFilters(counts);
   if (state.admin) loadOwners();
 }
@@ -61,7 +66,7 @@ async function start() {
 /** Fill the owner picker in the background. If members cannot be listed, the box still accepts a typed username. */
 async function loadOwners() {
   try {
-    for await (const user of orgUsers(state.session.token)) {
+    for await (const user of orgUsers(state.session)) {
       $('owners').append(h('option', { value: user.username, label: user.fullName || '' }));
     }
   } catch { /* typed usernames still work */ }
@@ -132,7 +137,7 @@ function buildQuery(form) {
 }
 
 async function scan() {
-  if (signedOut()) return;
+  if (await signedOut()) return;
   const { q, types } = buildQuery(new FormData($('filters')));
   if (!types.size) return status('Choose at least one item type.');
   Object.assign(state, { results: [], unread: [], scanned: 0, stop: false, mentions: new Map() });
@@ -141,7 +146,7 @@ async function scan() {
   $('stop').disabled = false;
   // Count first, so progress can be shown against a total. The scan still runs if the count fails.
   status('Counting the items to scan…');
-  const counts = await typeCounts(q, state.session.token).catch(() => null);
+  const counts = await typeCounts(q, state.session).catch(() => null);
   const total = counts ? [...types].reduce((sum, type) => sum + (counts.get(type) || 0), 0) : 0;
   const began = Date.now();
   const progress = () => status(`Scanned ${state.scanned.toLocaleString()}${total ? ` of ${total.toLocaleString()}` : ''} ${state.scanned === 1 && !total ? 'item' : 'items'}` +
@@ -160,7 +165,7 @@ async function scan() {
       });
       batch = [];
     };
-    for await (const item of searchItems(q, state.session.token)) {
+    for await (const item of searchItems(q, state.session)) {
       if (state.stop) break;
       if (!types.has(item.type.toLowerCase())) continue;   // search matches words, so "Web Map" also finds "Web Mapping Application"
       batch.push(item);
@@ -192,7 +197,7 @@ function timeLeft(began, done, total) {
 async function readItem(item, unread) {
   const documents = [];
   try {
-    const body = await itemBytes(item.id, state.session.token);
+    const body = await itemBytes(item.id, state.session);
     if (body.tooLarge) {
       unread(`item data is ${Math.round(body.tooLarge / 1048576)} MB, over the ${DATA_LIMIT / 1048576} MB read limit`);
     } else {
@@ -201,7 +206,7 @@ async function readItem(item, unread) {
       if (content.unread) unread(content.unread);
     }
     if (RESOURCE_TYPES.has(item.type)) {
-      const resources = await jsonResources(item.id, state.session.token);
+      const resources = await jsonResources(item.id, state.session);
       for (const entry of resources.documents) documents.push({ name: entry.name, text: entry.text, doc: parse(entry.text) });
       if (resources.skipped) unread(`${count(resources.skipped, 'resource file')} beyond the first ${resources.limit} not read`);
       if (resources.failed.length) unread(`${count(resources.failed.length, 'resource file')} could not be read (${resources.failed.join('; ')})`);
@@ -254,7 +259,7 @@ async function rescan(result, details, button, note) {
   button.disabled = true;
   button.textContent = 'Rescanning…';
   try {
-    const item = await itemInfo(result.item.id, state.session.token);
+    const item = await itemInfo(result.item.id, state.session);
     const found = await inspect(item);
     if (!state.results.includes(result)) return;   // a new full scan started meanwhile
     forget(item.id);
@@ -302,8 +307,8 @@ function usedBy(id) {
 async function recordedExtras(result) {
   try {
     const known = new Set([result.item.id, ...usedBy(result.item.id).map((entry) => entry.item.id)]);
-    const ids = (await recordedDependents(result.item.id, state.session.token)).filter((id) => !known.has(id));
-    return await Promise.all(ids.slice(0, 25).map((id) => itemMeta(id, state.session.token).catch(() => ({ id, title: id, type: 'not readable' }))));
+    const ids = (await recordedDependents(result.item.id, state.session)).filter((id) => !known.has(id));
+    return await Promise.all(ids.slice(0, 25).map((id) => itemMeta(id, state.session).catch(() => ({ id, title: id, type: 'not readable' }))));
   } catch {
     return [];
   }
@@ -481,7 +486,7 @@ function ownChoice(show) {
     if (!id) return message.replaceChildren('That does not contain an item ID.');
     message.replaceChildren('');
     try {
-      show(state.lookup.items.get(id) || await itemMeta(id, state.session.token), true);
+      show(state.lookup.items.get(id) || await itemMeta(id, state.session), true);
     } catch (error) {
       message.replaceChildren(`That item could not be read (${error.message}).`);
     }
@@ -500,7 +505,7 @@ const describeChange = (change) => `${change.key}: ${change.note || `${shown(cha
  */
 async function keepInherited(plan, location, node) {
   if (!location.retiring || node.renderingRule !== undefined) return;
-  const data = parse(await itemData(location.retiring.id, state.session.token));
+  const data = parse(await itemData(location.retiring.id, state.session));
   if (data && data.renderingRule !== undefined) {
     plan.changes.push({ key: 'renderingRule', from: undefined, to: data.renderingRule });
   }
@@ -542,11 +547,11 @@ function renderSwap(result, location, node, target, direct, chosen, layer = null
   action.append(plan.sameService ? 'Reading the retiring item…' : 'Comparing schemas…');
   const check = plan.sameService
     ? keepInherited(plan, location, node).then(() => { showChanges(); return { same: true, blocking: [], fields: [], notes: [] }; })
-    : chooseLayer().then(() => schemaCheck(plan.oldUrl, plan.newUrl, state.session.token));
+    : chooseLayer().then(() => schemaCheck(plan.oldUrl, plan.newUrl, state.session));
   // Layer numbers do not carry over between services: find the replacement's layer by name, or ask.
   async function chooseLayer() {
     if (serviceParts(plan.oldUrl).layer === null) return;
-    const options = await layerOptions(plan.oldUrl, plan.newUrl, state.session.token);
+    const options = await layerOptions(plan.oldUrl, plan.newUrl, state.session);
     const use = layer ?? options.pick;
     if (options.layers.length > 1) {
       const select = h('select', {}, use === null ? h('option', { value: '' }, 'Choose a layer…') : null,
@@ -662,9 +667,9 @@ function fieldPicker(field) {
     const to = select.value && select.value !== KEEP ? select.value : null;
     values.replaceChildren('Reading…');
     try {
-      const token = state.session.token;
+      const session = state.session;
       const [before, after] = await Promise.all([
-        topValues(field.oldLayer, field.name, field.oldOid, token), to ? topValues(field.newLayer, to, field.newOid, token) : null]);
+        topValues(field.oldLayer, field.name, field.oldOid, session), to ? topValues(field.newLayer, to, field.newOid, session) : null]);
       values.replaceChildren(`Most common values — ${field.name}: ${list(before)}` + (after ? `. ${to}: ${list(after)}` : '. Choose a field to compare it with.'));
     } catch (error) {
       values.replaceChildren(`Values could not be read (${error.message}).`);
@@ -708,8 +713,8 @@ async function save(result, entries) {
   const each = (fn) => entries.forEach(fn);
   each((entry) => entry.action.replaceChildren('Saving…'));
   try {
-    const token = state.session.token;
-    const current = await itemData(item.id, token);
+    const session = state.session;
+    const current = await itemData(item.id, session);
     if (current !== document.text) throw new Error('The item changed since it was read. Use "Rescan this item", then fix it.');
     if (/[:\[,]\s*-?\d{16,}/.test(current)) throw new Error('The item data holds numbers too large to rewrite safely in a browser. Fix it by hand.');
     if (!result.backup) {
@@ -717,8 +722,8 @@ async function save(result, entries) {
       download(result.backup.name, current);
     }
     const next = entries.reduce((doc, entry) => applySwap(doc, entry.location.path, entry.changes), document.doc);
-    await updateItemData(item, JSON.stringify(next), token);
-    const savedText = await itemData(item.id, token);
+    await updateItemData(item, JSON.stringify(next), session);
+    const savedText = await itemData(item.id, session);
     const savedDoc = JSON.parse(savedText);
     const wrong = entries.flatMap((entry) => {
       const saved = nodeAt(savedDoc, entry.location.path) || {};
@@ -748,13 +753,13 @@ async function restore(result, text, label, note, fileName) {
     if (!wanted || typeof wanted !== 'object' || Array.isArray(wanted)) throw new Error('not item data');
     const odd = fileName && !fileName.startsWith(item.id) ? `\n\nThe file name does not start with this item's ID (${item.id}). Make sure it is a backup of this item.` : '';
     if (!confirm(`Replace the data of "${item.title}" with ${label}?\n\nEvery change made to the item since then is lost, including changes made outside this tool.${odd}`)) return;
-    const token = state.session.token;
+    const session = state.session;
     const document = dataDocument(result);
-    const current = await itemData(item.id, token);
+    const current = await itemData(item.id, session);
     // Keep a copy of anything this tool does not already hold before overwriting it.
     if (current !== result.backup?.text && (fileName || current !== document?.text)) download(backupName(item, 'before-restore'), current);
-    await updateItemData(item, text, token);
-    const savedText = await itemData(item.id, token);
+    await updateItemData(item, text, session);
+    const savedText = await itemData(item.id, session);
     if (JSON.stringify(JSON.parse(savedText)) !== JSON.stringify(wanted)) throw new Error('Saved, but reading the item back did not match the backup. Check the item.');
     // Start over on this item: its references are whatever the restored data holds.
     const restored = { name: 'data', text: savedText, doc: JSON.parse(savedText) };
@@ -779,11 +784,17 @@ function download(name, text, type = 'application/json') {
 /** Date and time in UTC for a file name, as 2026-11-15T0019Z. */
 const fileStamp = (date = new Date()) => date.toISOString().slice(0, 16).replace(':', '') + 'Z';
 
-/** Say so, and return true, when the sign-in has run out; every request would fail as "invalid token". */
-function signedOut() {
-  if (Date.now() < state.session.expires) return false;
-  status('Your sign-in has expired. Reload the page and sign in again; results on this page are lost on reload, so export first if you need them.');
-  return true;
+/** Renew without resetting the page; a failed renewal still leaves results available to export. */
+async function signedOut() {
+  try {
+    await accessToken(state.session);
+    $('auth-status').textContent = '';
+    return false;
+  } catch (error) {
+    $('auth-status').textContent = ` Sign-in renewal failed: ${error.message} Results are kept on this page. ` +
+      'If another sign-in is needed, export before signing out.';
+    return true;
+  }
 }
 
 /** The settings a layer sets itself, for the CSV. Blank where the location is not a layer this tool could change. */
@@ -801,7 +812,7 @@ async function exportCsv(button) {
   let checked = 0;
   try {
     // With an expired sign-in the checks would all fail; export what is already known instead.
-    if (!signedOut()) await pool(results, 4, async (result) => {
+    if (!await signedOut()) await pool(results, 4, async (result) => {
       result.open();
       await Promise.all(result.locations.map((location) => location.checked));
       checked += 1;

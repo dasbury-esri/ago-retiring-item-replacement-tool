@@ -27,6 +27,19 @@ away: layers on it are flagged only if they name the retiring item by ID, and a 
 item ID alone. Because a layer takes settings it does not set itself from the item it was added
 from, such a swap also writes the old item's rendering rule into the layer so it draws as before.
 
+## Sign-in lifetime
+
+Sign-in stays in this tab's `sessionStorage`, not persistent browser storage. The app keeps the
+OAuth refresh token and renews access tokens within a minute of expiration, before authenticated
+requests and when you return to the tab. Concurrent requests share one renewal. Renewing does not
+reload the page or clear scan results, filters, or in-memory backups.
+
+The app uses ArcGIS's default refresh-token lifetime (normally two weeks, subject to organization
+policy), rather than requesting a two-hour lifetime. If renewal fails, the error is shown and
+results stay available to export. An expired or revoked refresh token still requires signing in
+again. Sessions created before this change need one new sign-in to obtain a refresh token.
+Closing the tab still ends its stored session, and reloading still clears in-memory scan results.
+
 ## Where references are looked for
 
 The scanner does not need to know each item type's storage format in advance. For every item it

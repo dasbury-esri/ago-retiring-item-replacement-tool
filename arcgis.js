@@ -1,5 +1,6 @@
 // ArcGIS REST calls. Uses global fetch, so it also runs under Node for checks.
 import { LINK_FIXES, PORTAL, RETIREMENT_TABLE, SUGGESTIONS, URL_FIXES } from './config.js';
+import { accessToken } from './auth.js';
 import { buildLookup, compareSchemas, matchLayer, newVersionLink, parseReplacement, retirementDate, serviceParts } from './match.js';
 
 const SHARING = PORTAL + '/sharing/rest';
@@ -26,7 +27,9 @@ async function get(url, init) {
 const count = (tries) => (tries === 1 ? '1 try' : `${tries} tries`);
 
 async function request(url, params = {}, method = 'GET') {
-  const body = new URLSearchParams(Object.entries({ f: 'json', ...params }).filter(([, value]) => value != null));
+  const { session, ...values } = params;
+  if (session) values.token = await accessToken(session);
+  const body = new URLSearchParams(Object.entries({ f: 'json', ...values }).filter(([, value]) => value != null));
   const response = method === 'GET' ? await get(`${url}?${body}`) : await get(url, { method, body });
   const result = await response.json();
   if (result && result.error) {
@@ -43,12 +46,12 @@ export async function pool(items, size, fn) {
   }));
 }
 
-export const portalSelf = (token) => request(`${SHARING}/portals/self`, { token });
+export const portalSelf = (session) => request(`${SHARING}/portals/self`, { session });
 
 /** Yield the organization's members (first 10,000), for the owner filter. */
-export async function* orgUsers(token) {
+export async function* orgUsers(session) {
   for (let start = 1; start > 0 && start <= 10000;) {
-    const page = await request(`${SHARING}/portals/self/users`, { token, start, num: 100, sortField: 'username' });
+    const page = await request(`${SHARING}/portals/self/users`, { session, start, num: 100, sortField: 'username' });
     yield* page.users;
     start = page.nextStart;
   }
@@ -75,17 +78,17 @@ const brief = (item) => ({ id: item.id, title: item.title, type: item.type,
   deprecated: item.contentStatus === 'deprecated', retires: retirementDate(item.description) });
 
 /** One item's current details, in the shape search results have. */
-export const itemInfo = (id, token) => request(`${SHARING}/content/items/${id}`, { token });
+export const itemInfo = (id, session) => request(`${SHARING}/content/items/${id}`, { session });
 
 /** One item the signed-in user can see, in the same shape as the lookup's items. */
-export const itemMeta = async (id, token) => brief(await request(`${SHARING}/content/items/${id}`, { token }));
+export const itemMeta = async (id, session) => brief(await request(`${SHARING}/content/items/${id}`, { session }));
 
 /**
  * IDs of items ArcGIS itself records as using this one (what the item page shows as "Used by").
  * Owners and administrators only, and not every kind of reference is recorded.
  */
-export async function recordedDependents(id, token) {
-  const page = await request(`${SHARING}/content/items/${id}/dependencies/listDependentsTo`, { token, num: 100 });
+export async function recordedDependents(id, session) {
+  const page = await request(`${SHARING}/content/items/${id}/dependencies/listDependentsTo`, { session, num: 100 });
   return (page.list || []).filter((entry) => /^[0-9a-f]{32}$/.test(entry.id || '')).map((entry) => entry.id);
 }
 
@@ -125,8 +128,8 @@ export async function loadLookup() {
 // ---- Step b: find the content to scan ----------------------------------------------------
 
 /** How many items of each type a query matches: Map of lower-case type name -> count. */
-export async function typeCounts(q, token) {
-  const page = await request(`${SHARING}/search`, { q, token, num: 0, countFields: 'type', countSize: 200 });
+export async function typeCounts(q, session) {
+  const page = await request(`${SHARING}/search`, { q, session, num: 0, countFields: 'type', countSize: 200 });
   const values = page.aggregations?.counts?.[0]?.fieldValues || [];
   return new Map(values.map((entry) => [entry.value, entry.count]));
 }
@@ -137,14 +140,14 @@ const stamp = (ms) => String(ms).padStart(19, '0');
  * Yield every item matching q. Search stops at 10,000 results, so a larger result set is
  * split by creation date until each slice fits.
  */
-export async function* searchItems(q, token, from = 0, to = Date.now()) {
+export async function* searchItems(q, session, from = 0, to = Date.now()) {
   const sliced = `(${q}) AND created:[${stamp(from)} TO ${stamp(to)}]`;
-  const params = { q: sliced, token, num: 100, sortField: 'created', sortOrder: 'asc' };
+  const params = { q: sliced, session, num: 100, sortField: 'created', sortOrder: 'asc' };
   const first = await request(`${SHARING}/search`, { ...params, start: 1 });
   if (first.total > 10000 && to > from) {
     const middle = Math.floor((from + to) / 2);
-    yield* searchItems(q, token, from, middle);
-    yield* searchItems(q, token, middle + 1, to);
+    yield* searchItems(q, session, from, middle);
+    yield* searchItems(q, session, middle + 1, to);
     return;
   }
   for (let page = first; ;) {
@@ -154,7 +157,8 @@ export async function* searchItems(q, token, from = 0, to = Date.now()) {
   }
 }
 
-async function text(url, token) {
+async function text(url, session) {
+  const token = session ? await accessToken(session) : null;
   const response = await get(url + (token ? `?token=${encodeURIComponent(token)}` : ''));
   const body = await response.text();
   if (!response.ok && !body.startsWith('{"error"')) throw new Error(`ArcGIS answered HTTP ${response.status}`);
@@ -162,13 +166,14 @@ async function text(url, token) {
   return body;
 }
 
-export const itemData = (id, token) => text(`${SHARING}/content/items/${id}/data`, token);
+export const itemData = (id, session) => text(`${SHARING}/content/items/${id}/data`, session);
 
 // A guard on memory, not an ArcGIS limit: six items are read at once, each decoded and parsed.
 export const DATA_LIMIT = 100 * 1024 * 1024;
 
 /** An item's data as bytes, or { tooLarge: bytes } without downloading it when it is over the limit. */
-export async function itemBytes(id, token) {
+export async function itemBytes(id, session) {
+  const token = session ? await accessToken(session) : null;
   const response = await get(`${SHARING}/content/items/${id}/data` + (token ? `?token=${encodeURIComponent(token)}` : ''));
   // An item that is gone or not shared with this user answers with an error page, not data.
   if (!response.ok) {
@@ -192,11 +197,11 @@ export async function itemBytes(id, token) {
 const RESOURCE_LIMIT = 200;
 
 /** JSON resources of an item (StoryMap and Experience Builder drafts and saved versions). */
-export async function jsonResources(id, token) {
+export async function jsonResources(id, session) {
   const names = [];
   const sizes = new Map();
   for (let start = 1; start > 0;) {
-    const listing = await request(`${SHARING}/content/items/${id}/resources`, { token, start, num: 100 });
+    const listing = await request(`${SHARING}/content/items/${id}/resources`, { session, start, num: 100 });
     for (const entry of listing.resources || []) {
       sizes.set(entry.resource, entry.size);
       // An empty file has nothing to read, and asking for one fails in a browser.
@@ -210,18 +215,18 @@ export async function jsonResources(id, token) {
     const path = (resource) => `${SHARING}/content/items/${id}/resources/${resource.split('/').map(encodeURIComponent).join('/')}`;
     const url = path(name);
     try {
-      documents.push({ name, text: await text(url, token) });
+      documents.push({ name, text: await text(url, session) });
     } catch (error) {
       // Seen on a 2019 beta StoryMap: the listed draft.json cannot be fetched, and the same file
       // answers one folder down, under resources/. Read that copy when it is there.
-      const copy = sizes.has(`resources/${name}`) ? null : await text(path(`resources/${name}`), token).catch(() => null);
+      const copy = sizes.has(`resources/${name}`) ? null : await text(path(`resources/${name}`), session).catch(() => null);
       if (copy && /^\s*[[{]/.test(copy)) {
         documents.push({ name: `resources/${name}`, text: copy });
         continue;
       }
       // Say what is known about the failure: the listed size, and whether the server answered at all.
       // A request a page may not read the answer to still shows that an answer came.
-      const answered = await fetch(url + (token ? `?token=${encodeURIComponent(token)}` : ''), { mode: 'no-cors' }).then(() => true, () => false);
+      const answered = await fetch(url, { mode: 'no-cors' }).then(() => true, () => false);
       failed.push(`${name}, listed as ${sizes.get(name) ?? 'unknown'} bytes: ${error.message}; ` +
         (answered ? 'the server did answer, but with something this page is not allowed to read or cannot decode' : 'the server gave no answer to a second kind of request either'));
     }
@@ -246,15 +251,15 @@ async function limited(fn) {
   }
 }
 
-async function readService(url, token, params) {
+async function readService(url, session, params) {
   try {
     return await limited(() => request(url, params));
   } catch (error) {
     const host = new URL(url).hostname;
-    if (!token || !/\.arcgis\.com$/i.test(host)) throw error;
+    if (!session || !/\.arcgis\.com$/i.test(host)) throw error;
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await limited(() => request(url, { ...params, token }));
+        return await limited(() => request(url, { ...params, session }));
       } catch (again) {
         // 498 is "invalid token". Try once more before believing it.
         if (again.code !== 498) throw again;
@@ -271,12 +276,12 @@ const services = new Map();
  * An answer is kept for the page session, so layers sharing a service ask for it once;
  * a failure is not kept.
  */
-export function serviceInfo(address, token, params = {}) {
+export function serviceInfo(address, session, params = {}) {
   // Old maps hold http:// addresses, which a browser will not request from an https page.
   const url = address.replace(/^http:\/\//i, 'https://');
   const key = `${url}?${JSON.stringify(params)}`;
   if (!services.has(key)) {
-    services.set(key, readService(url, token, params).catch((error) => {
+    services.set(key, readService(url, session, params).catch((error) => {
       services.delete(key);
       throw error;
     }));
@@ -285,8 +290,8 @@ export function serviceInfo(address, token, params = {}) {
 }
 
 /** The five most common values of a field, as [{ value, count }], for judging a field mapping. */
-export async function topValues(layerUrl, field, oidField, token) {
-  const page = await serviceInfo(`${layerUrl}/query`, token, {
+export async function topValues(layerUrl, field, oidField, session) {
+  const page = await serviceInfo(`${layerUrl}/query`, session, {
     where: '1=1', returnGeometry: false, groupByFieldsForStatistics: field, orderByFields: 'n DESC', resultRecordCount: 5,
     outStatistics: JSON.stringify([{ statisticType: 'count', onStatisticField: oidField, outStatisticFieldName: 'n' }]),
   });
@@ -301,19 +306,19 @@ export async function topValues(layerUrl, field, oidField, token) {
  * Layer numbers do not carry over between services, so the layer is matched by name.
  * Returns { oldName, layers: [{ id, name }], pick }; pick is null when the user has to choose.
  */
-export async function layerOptions(oldUrl, newUrl, token) {
-  const [before, service] = await Promise.all([serviceInfo(oldUrl, token), serviceInfo(serviceParts(newUrl).root, token)]);
+export async function layerOptions(oldUrl, newUrl, session) {
+  const [before, service] = await Promise.all([serviceInfo(oldUrl, session), serviceInfo(serviceParts(newUrl).root, session)]);
   const layers = [...(service.layers || []), ...(service.tables || [])].map(({ id, name }) => ({ id, name }));
   if (!layers.length) throw new Error('the replacement service lists no layers');
   return { oldName: before.name, layers, pick: matchLayer({ id: serviceParts(oldUrl).layer, name: before.name }, layers) };
 }
 
 /** Compare the retiring and replacement services behind a planned swap. */
-export async function schemaCheck(oldUrl, newUrl, token) {
+export async function schemaCheck(oldUrl, newUrl, session) {
   const parts = serviceParts(oldUrl);
   const whole = parts.layer === null && /^(map|feature)server$/.test(parts.kind);
   const suffix = whole ? '/layers' : '';
-  const [before, after] = await Promise.all([serviceInfo(oldUrl + suffix, token), serviceInfo(newUrl + suffix, token)]);
+  const [before, after] = await Promise.all([serviceInfo(oldUrl + suffix, session), serviceInfo(newUrl + suffix, session)]);
   const result = compareSchemas(before, after);
   for (const field of result.fields) {
     field.oldLayer = oldUrl + (field.layerId === null ? '' : `/${field.layerId}`);
@@ -322,7 +327,7 @@ export async function schemaCheck(oldUrl, newUrl, token) {
   return result;
 }
 
-export function updateItemData(item, textValue, token) {
+export function updateItemData(item, textValue, session) {
   return request(`${SHARING}/content/users/${encodeURIComponent(item.owner)}/items/${item.id}/update`,
-    { text: textValue, token }, 'POST');
+    { text: textValue, session }, 'POST');
 }
