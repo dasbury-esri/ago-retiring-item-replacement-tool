@@ -16,6 +16,7 @@ import { GROUPS, NOT_SCANNED, RESOURCE_TYPES, isKnownType, isScanned } from './t
 import { reportEntries } from './report.js';
 import { reportReferences } from './references.js';
 import { publisherContent, publisherText } from './description.js';
+import { backupName, backupMatchesItem } from './backup.js';
 
 const $ = (id) => document.getElementById(id);
 const state = { session: null, self: null, lookup: null, results: [], unread: [], scanned: 0, stop: false, busy: false, cache: dependencyCache(), dependencies: null, scanScope: null, report: null };
@@ -922,8 +923,6 @@ function replacementNote(location) {
 
 // ---- Save swaps, undo ---------------------------------------------------------------------
 
-const backupName = (item, label = 'before') => `${item.id}-${label}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-
 /** Apply one or more planned swaps to an item in a single save. entries: [{ location, changes, action }]. */
 async function save(result, entries) {
   const { item } = result;
@@ -974,7 +973,7 @@ async function restore(result, text, label, note, fileName) {
   try {
     const wanted = JSON.parse(text);
     if (!wanted || typeof wanted !== 'object' || Array.isArray(wanted)) throw new Error('not item data');
-    const odd = fileName && !fileName.startsWith(item.id) ? `\n\nThe file name does not start with this item's ID (${item.id}). Make sure it is a backup of this item.` : '';
+    const odd = fileName && !backupMatchesItem(fileName, item) ? `\n\nThe file name is not a recognized backup name for this item's ID (${item.id}). Make sure it is a backup of this item.` : '';
     if (!confirm(`Replace the data of "${item.title}" with ${label}?\n\nEvery change made to the item since then is lost, including changes made outside this tool.${odd}`)) return;
     const session = state.session;
     const document = dataDocument(result);

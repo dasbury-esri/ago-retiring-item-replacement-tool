@@ -278,10 +278,20 @@ downloads its current data as a backup file and keeps a copy in memory; changes 
 that one layer; saves; reads the item back and confirms the new values. "Apply all swaps that are
 ready" does the same for every ready layer of an item in one save.
 
+Backup filenames contain the item title, item ID and a UTC timestamp without fractional
+seconds, for example
+`Library Access Map - Small Scale_9657bb8ea8aa471b9793ad49814eb7cf_before-2026-12-01T22-54-17Z.json`.
+Copies downloaded before a restore use `before-restore` instead of `before`.
+Filename-unsafe title characters are replaced with hyphens; very long titles are shortened
+so the ID and timestamp remain intact.
+
 **Undo.** "Undo: restore the backup" writes the in-memory backup back, returning the item to how
 it was before the first swap in this page session. After a reload, "Restore from a backup file…"
 does the same from the downloaded file. Both replace the whole item data, so later changes made
 elsewhere are lost; a copy of anything the tool does not already hold is downloaded first.
+The filename check recognizes both title-first backups and older ID-first backups, even
+after the item is renamed. It warns about unrecognized or mismatched filenames; the name
+is only an identification aid, not proof of the backup's contents.
 
 ## Limits
 

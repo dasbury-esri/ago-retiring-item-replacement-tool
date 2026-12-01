@@ -10,7 +10,7 @@ priority: 0
 next_action: Validate the deployed report triage controls against a completed organization scan.
 updated: 2026-12-01
 extra:
-  phase: Operational maintenance and StoryMap report clarity
+  phase: Operational maintenance and backup identification
 ---
 
 # Retiring item replacement tool
@@ -24,8 +24,11 @@ for application behavior.
 The public static application uses the repository-owned GitHub Pages workflow.
 Report triage supports item-type filtering, conditional owner and sharing filters,
 dependency and view-count sorting, and CSV export of the selected report.
-The report-help wording has been revised locally; publication is intentionally
-deferred at the owner's request. Counting, filtering and sorting behavior is unchanged.
+Local changes revise the report-help wording and name backups with the item title,
+item ID and whole-second UTC timestamp. Restore checks recognize both new and older
+ID-first filenames. Publication remains intentionally deferred at the owner's request.
+Counting, filtering, sorting and backup contents are unchanged. The three focused
+backup tests passed, including filename safety and legacy restore recognition.
 StoryMap reports consolidate a node's matching data and linked resources across
 saved copies while retaining every source location. Separate nodes, unlinked
 resources and draft-only leftovers remain visible.
