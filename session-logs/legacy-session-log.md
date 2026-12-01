@@ -1,4 +1,7 @@
-# Session log
+# Legacy session log
+
+These entries predate adoption of numbered session logs. New sessions use
+`YYYY-MM-DD-NNNN-session-log.md` in this directory.
 
 ## Dependency caching and presentation - release 2026-11-30d
 
@@ -23,7 +26,7 @@ Deployment requested: 2026-11-30 18:16:17-08:00[America/Los_Angeles].
 - Remove the UI disclaimer about item-ID mentions not proving active use. For completed
   searches with no matches, display: "No content in the organization was found that references
   this item." Preserve separate pending and incomplete-search messages.
-- Update [usage documentation](README.md) and the displayed release version.
+- Update [usage documentation](../docs/USAGE.md) and the displayed release version.
 
 The cache is lost on reload, tab closure or sign-out. Resource changes that do not update item
 revision metadata require the ignore-cache refresh. References can occur in active configurations,

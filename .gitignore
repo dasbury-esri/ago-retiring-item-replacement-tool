@@ -1,0 +1,43 @@
+# --- macOS ---
+# General
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Icon must end with two \r
+Icon
+
+# Thumbnails
+._*
+
+# Files that might appear in the root of a volume
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+.com.apple.timemachine.supported
+
+# Directories potentially created on remote AFP share
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# Disk image files (optional, often safe to ignore)
+*.dmg
+*.iso
+*.7z
+*.gz
+
+# iCloud generated files (optional)
+*.icloud
+
+# Local application backups, generated site and Python caches
+/backup_items/
+/_site/
+__pycache__/
+.pytest_cache/
