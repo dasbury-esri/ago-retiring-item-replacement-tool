@@ -14,7 +14,8 @@ async function get(url, init) {
   const tries = init?.method === 'POST' ? 1 : 3;
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await fetch(url, init);
+      // Resource responses can stay fresh in the HTTP cache after the item has been edited.
+      return await fetch(url, init?.method === 'POST' ? init : { ...init, cache: 'no-cache' });
     } catch (error) {
       if (attempt >= tries) {
         const where = new URL(url);

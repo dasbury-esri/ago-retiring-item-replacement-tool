@@ -67,13 +67,24 @@ async function start() {
   if (state.admin) loadOwners();
 }
 
-/** Fill the owner picker in the background. If members cannot be listed, the box still accepts a typed username. */
+/** Load the organization members without changing the selected scan scope. */
 async function loadOwners() {
+  const note = $('owner-status');
+  note.replaceChildren('Loading organization users…');
   try {
+    const users = [];
     for await (const user of orgUsers(state.session)) {
-      $('owners').append(h('option', { value: user.username, label: user.fullName || '' }));
+      users.push(user);
     }
-  } catch { /* typed usernames still work */ }
+    users.sort((a, b) => a.username.localeCompare(b.username));
+    $('owners').append(...users.map((user) => h('option', { value: user.username },
+      user.username + (user.fullName ? ` — ${user.fullName}` : ''))));
+    note.textContent = `${count(users.length, 'organization user')} listed${users.length >= 10000 ? ' (list limit: 10,000)' : ''}.`;
+  } catch (error) {
+    note.replaceChildren(
+      h('span', { class: 'bad' }, `Could not load the organization user list: ${error.message} `),
+      h('button', { type: 'button', onclick: loadOwners }, 'Retry'));
+  }
 }
 
 /** One collapsible group of type checkboxes with its own all/none buttons. */
@@ -106,8 +117,10 @@ function buildFilters(counts) {
     h('p', { class: 'meta' }, 'These filters select items to check for retiring content.'),
     h('div', { class: 'row' },
       state.admin
-        ? h('label', {}, 'Owner ', h('input', { type: 'text', name: 'owner', list: 'owners', placeholder: 'blank = whole organization' }),
-          h('datalist', { id: 'owners' }))
+        ? h('div', { class: 'owner-filter' },
+          h('label', {}, 'Owner ', h('select', { id: 'owners', name: 'owner', 'aria-describedby': 'owner-status' },
+            h('option', { value: '' }, 'Whole organization'))),
+          h('span', { id: 'owner-status', class: 'meta', role: 'status' }))
         : h('span', {}, 'Scanning content you own.'),
       h('label', {}, 'Sharing ', h('select', { name: 'access' },
         ...[['', 'Any'], ['private', 'Private'], ['shared', 'Groups only'], ['org', 'Organization'], ['public', 'Public']]

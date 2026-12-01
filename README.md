@@ -16,6 +16,13 @@ A static browser app. No backend, no build step, no dependencies.
    service type with a compatible schema, offers a swap of item ID and service URL, with an
    optional layer rename. Everything else is reported with its location and the listed replacement.
 
+For administrators, **Owner** is a dropdown of organization users, sorted by username and showing
+full names when available. Choose **Whole organization** or a user; typing a username is not
+required. Selecting a different owner keeps the current results until **Scan** is clicked.
+The list shows its loading status and offers **Retry** if members cannot be retrieved, rather
+than silently displaying an incomplete list. The existing member lookup lists up to 10,000
+users and reports when that limit is reached.
+
 A replacement can itself be deprecated and link to a newer version. The tool says so, and where
 a newer version exists it offers a choice between the next version and the latest; each choice
 gets its own schema check.
@@ -159,7 +166,11 @@ not be associated with that item.
 ## Rescanning one item
 
 Each listed item has "Rescan this item". It reads that item again — details, data and resources —
-and redraws its entry, so changes made outside this tool show without a full scan. An item with
+and redraws its entry, so changes made outside this tool show without a full scan. ArcGIS reads
+revalidate the browser's HTTP cache, including published and draft resource files: a response
+still within its cache lifetime is not silently reused without checking the server. This is
+separate from the tab's dependency-reference cache, which still reuses unchanged items.
+An item with
 nothing left to fix stays listed as "no references left" and drops out of the count and the CSV.
 An item the scan did not list cannot be rescanned this way; run a scan filtered to it instead.
 Rescanning one item does not repeat the organization inventory; run **Scan** again or use

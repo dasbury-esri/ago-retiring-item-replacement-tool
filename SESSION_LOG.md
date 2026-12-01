@@ -95,3 +95,55 @@ Deployment requested: 2026-11-30 19:07:12-08:00[America/Los_Angeles].
   reproduced a readable nested draft alongside an unreadable root draft using controlled
   fixtures; it did not establish the actual private draft contents or change resource handling.
 - Preserve the open production tab and its existing results during deployment verification.
+
+Release 2026-11-30f was deployed as commit `1d9bbf7`; Pages run `46566203847` succeeded.
+The live configuration and dependency module matched the release files.
+
+## Fresh resource reads and Owner dropdown - release 2026-11-30g
+
+Issue reported: 2026-11-30 19:31:24-08:00[America/Los_Angeles].
+
+- Verified that the reported StoryMap's live item data and published resource contained the
+  replacement ID, not the retiring ID, at the reported node. The published resource advertised
+  an HTTP cache lifetime of 300 seconds.
+- Reproduced the stale-reference bug with an isolated browser and real HTTP caching: after the
+  fixture server changed the published resource, **Rescan this item** reused the cached old body
+  without another resource request and continued reporting the retired ID.
+- Make shared ArcGIS reads revalidate the HTTP cache. POST behavior and the in-memory
+  dependency-reference cache are unchanged; resource fallback behavior is unchanged.
+- With the fix, the same browser scenario revalidated the unchanged cached response, retrieved
+  the edited resource after the update, removed the stale reference and reduced the affected
+  count to zero. Rescanning did not repeat the organization inventory.
+- All 39 regression tests, the ArcGIS module syntax check and whitespace validation passed.
+  The existing authenticated-request test now checks HTTP revalidation across read endpoints
+  and confirms that write request options remain unchanged.
+- Updated the rescan documentation. Validation used an isolated fixture; production results
+  were inspected read-only and were not cleared or rescanned.
+
+### Owner dropdown
+
+Change approved: 2026-11-30 19:49:21-08:00[America/Los_Angeles].
+
+- Replace the browser autocomplete field with a standard **Owner** select control containing
+  **Whole organization** and the retrieved organization members, sorted by username and
+  displaying full names where available. No manual username entry is required.
+- Show loading progress and an explicit error with **Retry** when member retrieval fails.
+  Add users only after all requested pages succeed, so a failed page does not appear to be a
+  complete list. Report the existing 10,000-member lookup limit when reached.
+- Verify with an isolated 107-user, two-page fixture: failed second page, successful retry,
+  complete sorted options, correct owner-specific and organization-wide queries, and owner
+  changes after scanning without automatically scanning or clearing results.
+- Verify the picker fits a narrow mobile viewport. Native popup keyboard navigation was not
+  verified by browser automation; option-selection and query checks used the select control API.
+- All 39 regression tests, the main-module syntax check and whitespace validation passed.
+  The pending HTTP-cache fix is retained in this release.
+
+### Release preparation
+
+Deployment requested: 2026-11-30 19:53:52-08:00[America/Los_Angeles].
+
+- Reran all 39 tests and the main, ArcGIS and configuration module syntax checks successfully.
+- Include both fixes and their documentation in the release; exclude unrelated local files.
+- Temporary browser fixtures and local servers have been cleaned up.
+- Deploy from `main` through GitHub Pages and verify the live changed application files against
+  the release commit without reloading the user's open results.

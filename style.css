@@ -17,6 +17,9 @@ a { color: inherit; }
 #filters details.group > * + * { margin-top: 6px; }
 #filters details.group p { margin: 0; }
 #filters button[type=button] { font-size: .85em; padding: 2px 8px; }
+.owner-filter { min-width: 0; max-width: 100%; }
+.owner-filter label { display: flex; align-items: center; gap: 8px; }
+#owners { width: 300px; min-width: 0; }
 
 .summary { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 16px 0 8px; }
 .summary > strong, .summary > button { white-space: nowrap; }

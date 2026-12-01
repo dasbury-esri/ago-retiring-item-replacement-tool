@@ -95,7 +95,7 @@ test('restoring an expired access token renews the tab session without navigatio
   assert.deepEqual(redirects, []);
 });
 
-test('requests use renewed tokens across pagination, data, resources and writes', async (t) => {
+test('reads revalidate the HTTP cache and use renewed tokens across pagination, data, resources and writes', async (t) => {
   const { advance } = browser(t);
   const session = expiring();
   let renewals = 0;
@@ -110,6 +110,8 @@ test('requests use renewed tokens across pagination, data, resources and writes'
     assert.equal(params.get('token'), `access-${renewals}`);
     assert.equal(params.has('session'), false);
     assert.equal(params.has('refresh_token'), false);
+    assert.equal(init?.cache, init?.method === 'POST' ? undefined : 'no-cache',
+      'reads must validate cached responses; writes retain their existing request options');
     seen.push(url.pathname);
     if (url.pathname.endsWith('/search')) {
       return Response.json({ total: 2, results: [{ id: params.get('start') }], nextStart: params.get('start') === '1' ? 2 : -1 });
