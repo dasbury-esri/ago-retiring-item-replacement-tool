@@ -166,3 +166,8 @@ Requested: 2026-11-30 19:55:27-08:00[America/Los_Angeles].
   environment. No browser application code or application version changes are included.
 - Document the new publishing configuration. Deployment verification must check the workflow
   result and annotations and compare the live app files with the existing release.
+- Local YAML parsing and whitespace validation passed; the existing Pages environment permits
+  deployment from `main`.
+- The CLI account has read-only repository access, so its publishing-source update was rejected.
+  The user changed the source using an administrator account; the Pages API then confirmed
+  `build_type: workflow`. Git pushes continue to use the repository's existing SSH remote.
